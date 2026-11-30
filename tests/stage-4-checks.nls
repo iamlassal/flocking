@@ -1,0 +1,456 @@
+globals [stage-4-checks-completed? stage-4-regression-completed?]
+
+to run-self-checks
+  let saved-environment environment
+  set environment "E0"
+  run-stage-3-checks
+  check-obstacle-state
+  check-segment-sphere-geometry
+  check-periodic-obstacle-geometry
+  check-obstacle-layouts
+  check-predictive-detection
+  check-avoidance-sampling
+  check-avoidance-selection
+  check-physical-truncation
+  check-obstacle-priority-and-diagnostics
+  check-obstacle-layout-rejections
+  check-obstructed-synchronous-pipeline
+  set environment saved-environment
+  setup
+  set stage-4-checks-completed? true
+  print "PASS: all stage 1, stage 2, stage 3 and stage 4 checks."
+end
+
+; Native geometry cases use simple coordinates with known contact distances.
+
+to check-avoidance-sampling
+  setup
+  let directions angular-ring-directions 30 30
+  if first directions != [0 0 1] or last directions != [0 0 -1] [ error "Angular sampling omitted forward-axis or antipodal directions." ]
+  let previous-angle 0
+  let forward-axis unit-or-zero [1 2 3]
+  let first-side perpendicular-direction forward-axis
+  let second-side vector-cross forward-axis first-side
+  foreach directions [ direction ->
+    check-close (vector-length direction) 1 "local candidate normalization"
+    let deviation angle-between [0 0 1] direction
+    if deviation < previous-angle - 0.00001 [ error "Angular rings are not ordered by increasing deviation." ]
+    set previous-angle deviation
+    let transformed local-direction-in-world direction forward-axis first-side second-side
+    check-close (vector-length transformed) 1 "world candidate normalization"
+    if abs ((angle-between forward-axis transformed) - deviation) > 0.00001 [ error "Frame transformation changed candidate angle." ]
+  ]
+  prepare-avoidance-directions
+  let first-preparation reachable-avoidance-directions
+  prepare-avoidance-directions
+  if first-preparation != reachable-avoidance-directions [ error "Candidate preparation is not deterministic." ]
+  let keys map [direction -> map [component -> precision component 12] direction] reachable-avoidance-directions
+  if length keys != length remove-duplicates keys [ error "Reachable candidate deduplication failed." ]
+  foreach reachable-avoidance-directions [ direction ->
+    if angle-between [0 0 1] direction > maximum-turn-rate * time-step + 0.00001 [ error "A candidate exceeds the angular limit." ]
+  ]
+  print (word "PASS: deterministic angular rings and reachable sampling (" length local-avoidance-directions
+    " full, " length reachable-avoidance-directions " distinct reachable directions).")
+end
+
+to check-predictive-detection
+  let saved-lookahead lookahead-distance
+  let saved-margin safety-margin
+  set lookahead-distance 3
+  set safety-margin 0.5
+  setup
+  clear-turtles
+  add-spherical-obstacle [4 0 0] 1
+  check-close (predictive-contact-distance [0 0 0] [1 0 0]) 2.5 "prediction uses expanded radius"
+  check-close (obstacle-contact-distance [0 0 0] [1 0 0] 3 0) 3 "physical radius remains unexpanded"
+  if predictive-contact-distance [0 0 0] [-1 0 0] != false [ error "Prediction mistook an obstacle behind us for a threat." ]
+  if predictive-contact-distance [2.75 0 0] [-1 0 0] != false [ error "Outward escape from safety shell was blocked." ]
+  check-close (predictive-contact-distance [2.75 0 0] [1 0 0]) 0 "inward safety-shell threat"
+  ; A desired direction beyond the turn limit is unsafe, but the reachable
+  ; intended heading can be safe. Detection must use that intended heading.
+  let intended turn-towards [0 1 0] [1 0 0] 5
+  if predictive-contact-distance [0 0 0] intended != false [ error "Prediction did not distinguish reachable and desired headings." ]
+  set lookahead-distance saved-lookahead
+  set safety-margin saved-margin
+  setup
+  print "PASS: finite lookahead, expanded safety radius and reachable intended-heading detection."
+end
+
+to check-obstacle-layouts
+  let saved-environment environment
+  let saved-strategy strategy
+  let saved-distance obstacle-distance-factor
+  set environment "E0"
+  setup
+  let initial-state paired-setup-snapshot
+  foreach ["E0" "E1" "E2" "E3"] [ layout-name ->
+    set environment layout-name
+    setup
+    if paired-setup-snapshot != initial-state [ error "Environment changed boid initialization or target/permutation." ]
+    let expected-count 0
+    if member? layout-name ["E1" "E2"] [ set expected-count 1 ]
+    if layout-name = "E3" [ set expected-count 3 ]
+    check-close count obstacles expected-count "environment obstacle count"
+    foreach sort obstacles [ sphere ->
+      check-close [sphere-radius] of sphere (obstacle-radius-factor * nominal-flock-radius) "scaled obstacle radius"
+      check-close (vector-length [sphere-centre] of sphere) (obstacle-distance-factor * nominal-flock-radius) "scaled centre distance"
+    ]
+    if layout-name = "E1" [ check-vector (unit-or-zero [sphere-centre] of first sort obstacles) initial-reference-direction "E1 orientation" ]
+    if layout-name = "E2" [ check-vector (unit-or-zero [sphere-centre] of first sort obstacles) target-direction "E2 orientation" ]
+    if layout-name = "E3" [
+      let middle-sphere item 1 sort obstacles
+      check-close (angle-between [sphere-centre] of middle-sphere initial-reference-direction) 45 "E3 intermediate orientation"
+    ]
+    let layout obstacle-layout
+    set strategy "baseline"
+    setup
+    if obstacle-layout != layout [ error "Baseline and static layouts are not paired." ]
+    set strategy saved-strategy
+  ]
+  set obstacle-distance-factor 20
+  set environment "E1"
+  expect-setup-error "Infeasible obstacle layout: a physical sphere does not fit inside the initial world bounds."
+  set obstacle-distance-factor saved-distance
+  set environment "E0"
+  setup
+  add-spherical-obstacle [0 0 0] 10
+  let rejected? false
+  carefully [ validate-obstacle-layout ] [ set rejected? true ]
+  if not rejected? [ error "An invalid physical layout was accepted." ]
+  set environment saved-environment
+  set strategy saved-strategy
+  setup
+  print "PASS: deterministic E0-E3 placement, geometric scaling, pairing and infeasible-layout rejection."
+end
+
+to check-segment-sphere-geometry
+  check-close (segment-sphere-contact [0 0 0] [1 0 0] 10 [5 0 0] 1) 4 "forward-axis sphere entry"
+  if segment-sphere-contact [0 0 0] [1 0 0] 3 [5 0 0] 1 != false [ error "Contact beyond the segment was accepted." ]
+  if segment-sphere-contact [0 0 0] [1 0 0] 10 [-5 0 0] 1 != false [ error "An obstacle behind the origin blocked forward-axis motion." ]
+  if segment-sphere-contact [0 0 0] [1 0 0] 10 [5 2 0] 1 != false [ error "A segment missing the sphere reported contact." ]
+  check-close (segment-sphere-contact [0 0 0] [1 0 0] 10 [5 1 0] 1) 5 "tangent contact"
+  check-close (segment-sphere-contact [0 0 0] [0 0 1] 4 [0 0 5] 1) 4 "contact at endpoint along z"
+  if segment-sphere-contact [1 0 0] [1 0 0] 2 [0 0 0] 1 != false [ error "Outward motion from contact was blocked." ]
+  if segment-sphere-contact [1 0 0] [0 1 0] 2 [0 0 0] 1 != false [ error "Tangential motion from contact was blocked." ]
+  check-close (segment-sphere-contact [1 0 0] [-1 0 0] 2 [0 0 0] 1) 0 "inward motion from contact"
+  if segment-sphere-contact [1.5 0 0] [1 0 0] 2 [0 0 0] 2 != false [ error "Escape from inside a safety volume was blocked." ]
+  check-close (segment-sphere-contact [1.5 0 0] [-1 0 0] 2 [0 0 0] 2) 0 "motion deeper into safety volume"
+  if segment-sphere-contact [1 0 0] [-1 0 0] 0 [0 0 0] 1 != false [ error "A zero-length segment must not move into an obstacle." ]
+  print "PASS: hit/miss/tangent, endpoints, behind-origin and safety-shell/contact conventions."
+end
+
+to check-periodic-obstacle-geometry
+  setup
+  clear-turtles
+  resize-world -5 5 -3 3 -4 4
+  add-spherical-obstacle [-5 0 0] 0.25
+  check-close (obstacle-contact-distance [5 0 0] [1 0 0] 2 0) 0.75 "sphere across x seam"
+  ; The nearest image is behind the start; a different copy is ahead.
+  check-close (obstacle-contact-distance [-4 0 0] [1 0 0] 12 0) 9.75 "forward-axis copy beyond nearest image"
+  ask obstacles [ die ]
+  add-spherical-obstacle [0 -3 0] 0.25
+  check-close (obstacle-contact-distance [0 3 0] [0 1 0] 2 0) 0.75 "unequal y world length"
+  ask obstacles [ die ]
+  add-spherical-obstacle [0 0 -4] 0.25
+  check-close (obstacle-contact-distance [0 0 4] [0 0 1] 2 0) 0.75 "unequal z world length"
+  ask obstacles [ die ]
+  add-spherical-obstacle [4 0 0] 0.5
+  add-spherical-obstacle [2 0 0] 0.5
+  check-close (obstacle-contact-distance [0 0 0] [1 0 0] 5 0) 1.5 "earliest of multiple obstacles"
+  ; Start at contact and travel outward far enough to meet the next image.
+  ask obstacles [ die ]
+  add-spherical-obstacle [0 0 0] 1
+  check-close (obstacle-contact-distance [1 0 0] [1 0 0] 30 0) 9 "outward contact still checks later periodic images"
+  ask obstacles [ die ]
+  add-spherical-obstacle [-5 -3 -4] 0.25
+  check-close (obstacle-contact-distance [5 3 4] (unit-or-zero [1 1 1]) 3 0)
+    (sqrt 3 - 0.25) "simultaneous crossing of three unequal seams"
+  setup
+  print "PASS: seam crossings, non-nearest periodic images, unequal world lengths and multiple spheres."
+end
+
+to check-obstacle-state
+  setup
+  let population count boids
+  add-spherical-obstacle [4 0 0] 1
+  let layout obstacle-layout
+  if layout != [[[4 0 0] 1]] [ error "Obstacle centre or radius was not stored explicitly." ]
+  repeat 3 [ go ]
+  if obstacle-layout != layout [ error "Obstacle geometry moved." ]
+  check-close count boids population "adding obstacles preserves the boid population"
+  setup
+  print "PASS: stationary explicit spherical obstacle state."
+end
+
+to check-avoidance-selection
+  let saved-margin safety-margin
+  let saved-turn maximum-turn-rate
+  let saved-step time-step
+  set safety-margin 0
+  set maximum-turn-rate 5
+  set time-step 1
+  setup
+  clear-turtles
+  prepare-avoidance-directions
+  let current-direction [1 0 0]
+  let intended turn-towards current-direction [0 1 0] 5
+  add-spherical-obstacle (vector-scale intended 2) 0.05
+  if predictive-contact-distance [0 0 0] intended = false [ error "Steering-induced threat fixture is not blocked." ]
+  let choice avoidance-choice [0 0 0] current-direction intended
+  check-vector (first choice) current-direction "safe current heading wins over steering-induced threat"
+  if last choice [ error "Safe current direction was marked as fallback." ]
+
+  ask obstacles [ die ]
+  add-spherical-obstacle [2.5 0 0] 0.1
+  set choice avoidance-choice [0 0 0] current-direction current-direction
+  check-vector (first choice) intended "least-angle safe ring with stable first azimuth"
+  if last choice [ error "Safe angular sample was not found." ]
+  let first-choice choice
+  repeat 3 [
+    if avoidance-choice [0 0 0] current-direction current-direction != first-choice [ error "Avoidance tie-breaking changed." ]
+  ]
+  add-spherical-obstacle (vector-scale intended 2.5) 0.1
+  set choice avoidance-choice [0 0 0] current-direction current-direction
+  if last choice or predictive-contact-distance [0 0 0] first choice != false [ error "Selection did not check every obstacle." ]
+
+  ask obstacles [ die ]
+  add-spherical-obstacle [2 0 0] 1
+  set choice avoidance-choice [0 0 0] current-direction current-direction
+  if not last choice [ error "A fully blocked reachable cone must use fallback." ]
+  let selected-distance predictive-contact-distance [0 0 0] first choice
+  let selected-angle angle-between current-direction first choice
+  if selected-distance <= predictive-contact-distance [0 0 0] current-direction [ error "Fallback failed to improve over straight-ahead contact." ]
+  ; Independently enumerate the full, unclipped sample set and turn each
+  ; WORLD direction. This checks the cached local clipping and fallback score.
+  foreach local-avoidance-directions [ local-direction ->
+    let candidate turn-towards current-direction
+      (local-direction-in-world local-direction current-direction [0 1 0] [0 0 1]) 5
+    let contact predictive-contact-distance [0 0 0] candidate
+    if contact = false [ error "Fallback fixture unexpectedly has a safe candidate." ]
+    if contact > selected-distance + 0.00000001 [ error "Fallback missed a farther collision distance." ]
+    if abs (contact - selected-distance) < numerical-tolerance and
+      angle-between current-direction candidate < selected-angle - 0.00001 [ error "Fallback missed a smaller-angle tie." ]
+  ]
+  ; Place the best reachable direction between azimuth samples. The intended
+  ; heading must still be considered rather than discarded by the ring grid.
+  ask obstacles [ die ]
+  add-spherical-obstacle (list 2 (- cos 0.7) (- sin 0.7)) 1.2
+  set intended (list (cos 5) (sin 5 * cos 0.7) (sin 5 * sin 0.7))
+  set choice avoidance-choice [0 0 0] current-direction intended
+  if not last choice [ error "Intended fallback fixture must have no safe direction." ]
+  check-vector first choice intended "fallback includes the better intended heading"
+  set maximum-turn-rate 0
+  prepare-avoidance-directions
+  check-close length reachable-avoidance-directions 1 "zero turn removes duplicate reachable candidates"
+  set choice avoidance-choice [0 0 0] current-direction current-direction
+  check-vector first choice current-direction "zero turning rate fallback"
+  set maximum-turn-rate saved-turn
+  set time-step saved-step
+  set safety-margin saved-margin
+  setup
+  print "PASS: reachable safe selection, steering-induced threats, all-obstacle testing and maximum-clearance fallback."
+end
+
+to check-obstacle-priority-and-diagnostics
+  let saved-turn maximum-turn-rate
+  let saved-strategy strategy
+  set maximum-turn-rate 0
+  set strategy "static"
+  setup
+  make-test-flock [[0 0 0] [0 0.4 0]] [[1 0 0] [1 0 0]]
+  add-spherical-obstacle [2 0 0] 1
+  prepare-avoidance-directions
+  ask boids [ set informed? true ]
+  go
+  check-close total-obstacle-threats 2 "threat activations count committed boid steps"
+  check-close unique-threatened-boids 2 "unique threat identities"
+  check-close fraction-ever-threatened 1 "fraction encountering threats"
+  check-close total-separation-activations 2 "separation demand remains observable under emergency"
+  check-close total-no-safe-directions 2 "fully blocked cone fallback count"
+  check-close total-collision-truncations 0 "prediction alone is not a collision"
+  check-close total-applied-directional-weight 0 "emergency overrides directional influence"
+  check-close informed-normal-agent-ticks 0 "emergency is not counted as normal steering"
+  go
+  check-close unique-threatened-boids 2 "repeated threats do not recount identities"
+  check-close total-obstacle-threats 4 "repeated threats do count agent-ticks"
+
+  ; With no separation, static influence is first proposed, then suppressed
+  ; when the resulting intended trajectory triggers emergency avoidance.
+  setup
+  make-test-flock [[0 0 0]] [[1 0 0]]
+  set target-direction [0 1 0]
+  add-spherical-obstacle [2 0 0] 1
+  ask boid 0 [ set informed? true ]
+  go
+  check-close total-applied-directional-weight 0 "emergency suppresses otherwise normal static weight"
+  check-close informed-normal-agent-ticks 0 "emergency removes otherwise normal denominator"
+  if run-outcome != "running" [ error "An obstacle event independently terminated the run." ]
+  set maximum-turn-rate saved-turn
+  set strategy saved-strategy
+  setup
+  print "PASS: emergency priority, unique encounter accounting and separate threat/collision/influence diagnostics."
+end
+
+to check-physical-truncation
+  let saved-speed desired-speed
+  let saved-turn maximum-turn-rate
+  let saved-lookahead lookahead-distance
+  let saved-margin safety-margin
+  let saved-step time-step
+  set time-step 1
+  set desired-speed 10
+  set maximum-turn-rate 0
+  set lookahead-distance 0.5
+  set safety-margin 0
+  setup
+  make-test-flock [[0 0 0]] [[1 0 0]]
+  add-spherical-obstacle [3 0 0] 1
+  prepare-avoidance-directions
+  ask boid 0 [
+    stage-flocking-step
+    if next-obstacle-threat? [ error "The distant sphere should be outside this short lookahead." ]
+    if not next-collision-truncation? [ error "Fast movement tunneled through a sphere." ]
+    check-close next-travel-distance (2 - contact-clearance) "physical first-contact truncation"
+    check-vector next-heading-vector heading-vector "collision preserves heading"
+  ]
+  go
+  check-close total-obstacle-threats 0 "collision need not have a predictive threat"
+  check-close total-collision-truncations 1 "physical collision diagnostic"
+  check-close count boids 1 "collision preserves population"
+  assert-no-obstacle-penetration
+
+  set desired-speed 0.1
+  make-test-flock [[1 0 0]] [[1 0 0]]
+  add-spherical-obstacle [0 0 0] 1
+  ask boid 0 [
+    stage-flocking-step
+    check-close next-travel-distance 0.1 "outward movement at physical contact"
+    if next-collision-truncation? or next-obstacle-threat? [ error "Outward contact escape was blocked." ]
+    set heading-vector [-1 0 0]
+    stage-flocking-step
+    check-close next-travel-distance 0 "inward contact cannot penetrate"
+    if not next-no-safe-direction? [ error "Zero turning rate at inward contact must use fallback." ]
+    check-vector next-heading-vector [-1 0 0] "physical safeguard never bounces"
+  ]
+
+  resize-world -5 5 -5 5 -5 5
+  set desired-speed 2
+  make-test-flock [[5 0 0]] [[1 0 0]]
+  add-spherical-obstacle [-5 0 0] 0.25
+  ask boid 0 [
+    stage-flocking-step
+    check-close next-travel-distance (0.75 - contact-clearance) "physical contact across seam"
+    commit-movement
+  ]
+  assert-no-obstacle-penetration
+
+  ; In the expanded shell, an inward direction can be predictively blocked
+  ; while its short physical movement remains outside the actual sphere.
+  set safety-margin 0.5
+  set desired-speed 0.1
+  make-test-flock [[1.4 0 0]] [[-1 0 0]]
+  add-spherical-obstacle [0 0 0] 1
+  ask boid 0 [
+    stage-flocking-step
+    if not next-obstacle-threat? or not next-no-safe-direction? [ error "Safety-shell fallback fixture failed." ]
+    if next-collision-truncation? [ error "Safety radius incorrectly truncated physical movement." ]
+    check-close next-travel-distance 0.1 "physical motion uses unexpanded radius"
+  ]
+  set desired-speed saved-speed
+  set maximum-turn-rate saved-turn
+  set lookahead-distance saved-lookahead
+  set safety-margin saved-margin
+  set time-step saved-step
+  setup
+  print "PASS: fast/seam-crossing physical truncation, unchanged headings/population and outward contact escape."
+end
+
+to assert-no-obstacle-penetration
+  foreach sort boids [ current-boid ->
+    foreach sort obstacles [ sphere ->
+      let centre-distance vector-length (periodic-displacement [boid-position] of current-boid [sphere-centre] of sphere)
+      if centre-distance < [sphere-radius] of sphere - numerical-tolerance [ error "A boid penetrated a physical sphere." ]
+    ]
+  ]
+end
+
+to check-obstacle-layout-rejections
+  setup
+  make-test-flock [[0 0 0]] [[1 0 0]]
+  add-spherical-obstacle [0 0 0] 1
+  let rejected? false
+  carefully [ validate-obstacle-layout ] [
+    if error-message != "Infeasible obstacle layout: an initial boid penetrates a physical sphere." [ error error-message ]
+    set rejected? true
+  ]
+  if not rejected? [ error "Initial physical penetration was accepted." ]
+  clear-turtles
+  resize-world -5 5 -5 5 -5 5
+  add-spherical-obstacle [5 0 0] 0.75
+  add-spherical-obstacle [-5 0 0] 0.75
+  set rejected? false
+  carefully [ validate-obstacle-layout ] [
+    if error-message != "Infeasible obstacle layout: physical spheres overlap, including periodic images." [ error error-message ]
+    set rejected? true
+  ]
+  if not rejected? [ error "Overlap across a periodic seam was accepted." ]
+  setup
+  print "PASS: explicit initial-penetration and periodic-obstacle-overlap rejection."
+end
+
+to check-obstructed-synchronous-pipeline
+  let saved-environment environment
+  set environment "E3"
+  setup
+  let original-state movement-snapshot
+  let original-diagnostics obstacle-diagnostic-snapshot
+  foreach sort boids [ current-boid -> ask current-boid [ stage-flocking-step ] ]
+  let staged-state (list staged-flocking-snapshot staged-obstacle-snapshot)
+  foreach reverse sort boids [ current-boid -> ask current-boid [ stage-flocking-step ] ]
+  if staged-state != (list staged-flocking-snapshot staged-obstacle-snapshot) [ error "Obstacle staging depends on boid order." ]
+  if original-state != movement-snapshot or original-diagnostics != obstacle-diagnostic-snapshot [ error "Obstacle staging changed committed state." ]
+  repeat 80 [
+    let old-headings map [current-boid -> [heading-vector] of current-boid] sort boids
+    go
+    assert-no-obstacle-penetration
+    check-close count boids boid-count "obstructed run population"
+    (foreach old-headings sort boids [ [old-heading current-boid] ->
+      if angle-between old-heading [heading-vector] of current-boid > maximum-turn-rate * time-step + 0.00001 [ error "Avoidance exceeded the turning rate." ]
+    ])
+  ]
+  let first-run (list movement-snapshot diagnostic-snapshot obstacle-diagnostic-snapshot polarization connectivity run-outcome)
+  setup
+  random-seed 54321  ; Post-setup random state cannot influence the dynamics.
+  repeat 80 [ go ]
+  if first-run != (list movement-snapshot diagnostic-snapshot obstacle-diagnostic-snapshot polarization connectivity run-outcome) [ error "Obstructed replay changed." ]
+  set environment saved-environment
+  setup
+  print "PASS: obstructed synchronous staging, angular bounds, no penetration, unchanged N and deterministic replay."
+end
+
+to-report staged-obstacle-snapshot
+  report map [current-boid -> [
+    (list next-obstacle-threat? next-no-safe-direction? next-collision-truncation? next-avoidance-turn next-travel-distance)
+  ] of current-boid] sort boids
+end
+
+to-report obstacle-diagnostic-snapshot
+  report (list total-obstacle-threats total-no-safe-directions total-collision-truncations
+    unique-threatened-boids avoidance-turn-reversals total-realized-distance total-truncated-distance)
+end
+
+to run-stage-4-regression
+  ; This experiment fixes the original Stage 3 parameters and compares full
+  ; state, not rounded summary values, for both existing strategies.
+  setup
+  repeat 30 [ go ]
+  file-open (word "tests/stage-3-" strategy "-state.txt")
+  let expected-state file-read
+  file-close
+  let actual-state (list movement-snapshot diagnostic-snapshot collective-mean-heading polarization
+    directional-error connectivity consecutive-success-ticks run-outcome acquisition-tick)
+  if actual-state != expected-state [ error "E0 differs from the preserved Stage 3 trajectory or diagnostics." ]
+  if total-obstacle-threats != 0 or total-collision-truncations != 0 [ error "E0 recorded an obstacle event." ]
+  set stage-4-regression-completed? true
+  print (word "PASS: E0 " strategy " exactly matches preserved Stage 3 positions, headings, diagnostics and metrics at tick 30.")
+end

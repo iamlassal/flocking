@@ -1,0 +1,61 @@
+; The target and identity order are drawn after positions and headings.
+; They are drawn for every strategy, so paired runs share the same setup.
+
+to validate-influence-settings
+  if not member? strategy ["baseline" "static"] [ error "strategy must be baseline or static." ]
+  if requested-informed-proportion < 0 or requested-informed-proportion > 1 [
+    error "requested-informed-proportion must be between 0 and 1."
+  ]
+  if base-influence-weight < 0 [ error "base-influence-weight cannot be negative." ]
+end
+
+to initialize-target
+  set target-direction sample-target-direction initial-reference-direction
+end
+
+to-report sample-target-direction [reference-direction]
+  ; Two perpendicular unit axes span the circle at right angles to the
+  ; reference. A uniform angle around that circle samples it uniformly.
+  let first-circle-axis perpendicular-direction reference-direction
+  let second-circle-axis vector-cross reference-direction first-circle-axis
+  let circle-angle random-float 360
+  report unit-or-zero (vector-add
+    (vector-scale first-circle-axis (cos circle-angle))
+    (vector-scale second-circle-axis (sin circle-angle)))
+end
+
+to initialize-identity-order
+  ; Shuffle the complete identity list even in baseline runs and at zero
+  ; informed proportion. Selecting a prefix later needs no extra randomness.
+  set informed-identity-order shuffle map [current-boid -> [who] of current-boid] sort boids
+end
+
+to-report informed-count-for-proportion [population proportion]
+  ; Round to the nearest whole boid, with exact halves rounded upward.
+  ; For example, 10% of 25 means 3 informed boids, an actual fraction of 12%.
+  report floor (population * proportion + 0.5)
+end
+
+to initialize-informed-boids
+  ; These are setup-only choices. Later widget edits do not change identities
+  ; or the active strategy until setup is called again.
+  set run-strategy strategy
+  set run-requested-informed-proportion requested-informed-proportion
+  set informed-count 0
+  if run-strategy = "static" [
+    set informed-count informed-count-for-proportion (count boids) run-requested-informed-proportion
+  ]
+  let selected-identities sublist informed-identity-order 0 informed-count
+  foreach sort boids [ current-boid ->
+    ask current-boid [
+      set informed? member? who selected-identities
+      ifelse informed? [ set color orange ] [ set color blue ]
+    ]
+  ]
+  set actual-informed-proportion informed-count / count boids
+end
+
+to-report static-directional-weight
+  if run-strategy = "static" and informed? [ report base-influence-weight ]
+  report 0
+end

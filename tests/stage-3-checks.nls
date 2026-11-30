@@ -1,0 +1,468 @@
+; Small synthetic cases check the definitions independently of pilot outcomes.
+
+globals [stage-3-checks-completed?]
+
+to run-stage-3-checks
+  run-stage-2-checks
+  check-target-direction
+  check-informed-order
+  check-paired-initialization
+  check-static-influence
+  check-collective-heading
+  check-directional-error
+  check-connectivity
+  check-success-and-timeout
+  check-public-success-pipeline
+  check-static-repeatability
+  check-stage-3-invalid-settings
+  setup
+  set stage-3-checks-completed? true
+  print "PASS: all stage 1, stage 2 and stage 3 checks."
+end
+
+to check-target-direction
+  setup
+  check-close (vector-length target-direction) 1 "unit target direction"
+  check-close (angle-between initial-reference-direction target-direction) 90 "target is perpendicular to reference"
+  let first-target target-direction
+  setup
+  check-vector target-direction first-target "target repeats with setup seed"
+
+  random-seed 13579
+  let reference unit-or-zero [1 2 3]
+  let samples n-values 4000 [sample-target-direction reference]
+  foreach samples [ direction ->
+    check-close (vector-length direction) 1 "sampled target length"
+    check-close (vector-dot reference direction) 0 "sampled target perpendicularity"
+  ]
+  if vector-length (mean-vector samples) > 0.04 [ error "Target samples have a directional bias." ]
+  let circle-axis perpendicular-direction reference
+  let mean-square mean map [direction -> (vector-dot circle-axis direction) ^ 2] samples
+  if abs (mean-square - 0.5) > 0.025 [ error "Target angles are not spread evenly around the circle." ]
+  setup
+  print "PASS: seeded unit targets at 90 degrees and uniform circle sampling."
+end
+
+to check-informed-order
+  setup
+  let expected-identities map [current-boid -> [who] of current-boid] sort boids
+  if sort informed-identity-order != expected-identities [ error "Informed identity order is not a complete permutation." ]
+  let first-order informed-identity-order
+  setup
+  if informed-identity-order != first-order [ error "Seeded identity permutation changed." ]
+  check-close (informed-count-for-proportion 25 0.1) 3 "half-up informed count"
+  check-close (informed-count-for-proportion 10 0.14) 1 "round below half"
+  check-close (informed-count-for-proportion 10 0.15) 2 "round exact half upward"
+  check-close (informed-count-for-proportion 25 0) 0 "zero informed proportion"
+  check-close (informed-count-for-proportion 25 1) 25 "all informed"
+  print "PASS: seeded identity permutation and explicit informed-count rounding."
+end
+
+to check-paired-initialization
+  let saved-strategy strategy
+  let saved-proportion requested-informed-proportion
+  let saved-population boid-count
+  set boid-count 25
+  set strategy "baseline"
+  set requested-informed-proportion 0
+  setup
+  let shared-initial-state paired-setup-snapshot
+  foreach ["baseline" "static"] [ selected-strategy ->
+    foreach [0 0.02 0.1 0.4 1] [ proportion ->
+      set strategy selected-strategy
+      set requested-informed-proportion proportion
+      setup
+      if paired-setup-snapshot != shared-initial-state [
+        error "Strategy or informed proportion changed the paired initial state."
+      ]
+      let expected-count 0
+      if strategy = "static" [ set expected-count informed-count-for-proportion boid-count proportion ]
+      check-close informed-count expected-count "reported informed count"
+      check-close count boids with [informed?] expected-count "actual informed count"
+      check-close actual-informed-proportion (expected-count / boid-count) "realized informed fraction"
+      foreach sort boids [ current-boid ->
+        ask current-boid [
+          ifelse informed?
+            [ check-close color orange "informed boid colour" ]
+            [ check-close color blue "uninformed boid colour" ]
+        ]
+      ]
+      let selected-identities map [current-boid -> [who] of current-boid] sort boids with [informed?]
+      if selected-identities != sort (sublist informed-identity-order 0 expected-count) [
+        error "Informed subset is not the required permutation prefix."
+      ]
+      repeat 3 [ go ]
+      if selected-identities != map [current-boid -> [who] of current-boid] sort boids with [informed?] [
+        error "Informed identities changed during movement."
+      ]
+    ]
+  ]
+  set strategy saved-strategy
+  set requested-informed-proportion saved-proportion
+  set boid-count saved-population
+  setup
+  print "PASS: paired baseline/static initial states, exact informed counts and fixed identities."
+end
+
+to-report paired-setup-snapshot
+  report (list movement-snapshot initial-reference-direction target-direction informed-identity-order)
+end
+
+to check-static-influence
+  let saved-strategy strategy
+  let saved-proportion requested-informed-proportion
+  let saved-weight base-influence-weight
+  let saved-persistence persistence-weight
+  let saved-alignment alignment-weight
+  let saved-cohesion cohesion-weight
+  set strategy "static"
+  set requested-informed-proportion 1
+  set base-influence-weight 1
+  set persistence-weight 1
+  set alignment-weight 1
+  set cohesion-weight 0
+  setup
+  set target-direction [0 0 1]
+  check-vector (normal-steering-direction [1 0 0] [0 1 0] [0 0 0] 1)
+    (unit-or-zero [1 1 1]) "influence joins the unnormalized behavioural sum"
+  make-test-flock [[0 0 0] [1 0 0]] [[1 0 0] [0 1 0]]
+  ask boid 0 [
+    set informed? true
+    stage-flocking-step
+    check-close next-applied-directional-weight 1 "static normal influence weight"
+    check-vector desired-heading-vector (unit-or-zero [1 1 1]) "informed desired direction"
+    record-flocking-diagnostics
+  ]
+  check-close total-applied-directional-weight 1 "applied influence diagnostic"
+  check-close informed-normal-agent-ticks 1 "informed normal steering denominator"
+  ask boid 1 [
+    stage-flocking-step
+    check-close next-applied-directional-weight 0 "uninformed directional weight"
+    check-vector desired-heading-vector (unit-or-zero [1 1 0]) "uninformed normal steering unchanged"
+  ]
+  make-test-flock [[0 0 0] [0.4 0 0] [-0.4 0 0]] [[0 1 0] [0 0 1] [0 0 1]]
+  ask boid 0 [
+    set informed? true
+    stage-flocking-step
+    check-close next-applied-directional-weight 0 "separation suppresses influence"
+    check-vector next-heading-vector heading-vector "cancelled separation still suppresses influence"
+  ]
+
+  set strategy "baseline"
+  setup
+  repeat 20 [ go ]
+  let baseline-state movement-snapshot
+  set strategy "static"
+  set base-influence-weight 0
+  setup
+  repeat 20 [ go ]
+  if movement-snapshot != baseline-state [ error "Zero-weight static dynamics differ from baseline." ]
+  check-close total-applied-directional-weight 0 "zero-weight static influence total"
+  set base-influence-weight 1
+  set requested-informed-proportion 0
+  setup
+  repeat 20 [ go ]
+  if movement-snapshot != baseline-state [ error "Zero-informed static dynamics differ from baseline." ]
+  set strategy saved-strategy
+  set requested-informed-proportion saved-proportion
+  set base-influence-weight saved-weight
+  set persistence-weight saved-persistence
+  set alignment-weight saved-alignment
+  set cohesion-weight saved-cohesion
+  setup
+  print "PASS: static normal influence, strict separation priority and baseline equivalence."
+end
+
+to check-collective-heading
+  setup
+  make-test-flock [[0 0 0] [1 0 0]] [[0 1 0] [0 1 0]]
+  measure-collective-state
+  check-vector collective-mean-heading [0 1 0] "aligned collective mean"
+  check-close polarization 1 "aligned polarization"
+  ask boid 1 [ set heading-vector [1 0 0] ]
+  measure-collective-state
+  check-vector collective-mean-heading [0.5 0.5 0] "mean includes every boid"
+  check-close polarization (sqrt 0.5) "orthogonal polarization"
+  ask boid 1 [ set heading-vector [0 -1 0] ]
+  measure-collective-state
+  check-vector collective-mean-heading [0 0 0] "opposing collective mean"
+  check-close polarization 0 "opposing polarization"
+  setup
+  print "PASS: collective mean and polarization in known aligned and disordered states."
+end
+
+to check-directional-error
+  setup
+  set target-direction [1 0 0]
+  make-test-flock [[0 0 0] [1 0 0]] [[1 0 0] [1 0 0]]
+  measure-collective-state
+  check-close directional-error 0 "aligned target error"
+  if not directional-error-defined? [ error "An aligned population has a meaningful direction." ]
+  ask boids [ set heading-vector [0 1 0] ]
+  measure-collective-state
+  check-close directional-error 90 "perpendicular target error"
+  ask boids [ set heading-vector [-1 0 0] ]
+  measure-collective-state
+  check-close directional-error 180 "opposite target error"
+  ask boid 1 [ set heading-vector [1 0 0] ]
+  measure-collective-state
+  if directional-error-defined? or directional-error != false [
+    error "A cancelled mean must have an undefined directional error."
+  ]
+  if directional-error-display != "undefined" [ error "Undefined directional error is not displayed clearly." ]
+  setup
+  print "PASS: directional error at 0/90/180 degrees and undefined collective direction."
+end
+
+to check-connectivity
+  let saved-radius perception-radius
+  set perception-radius 1
+  setup
+  resize-world -10 10 -10 10 -10 10
+  make-test-flock [[0 0 0] [1 0 0] [2 0 0] [3 0 0] [4 0 0]]
+    n-values 5 [[0 1 0]]
+  measure-collective-state
+  check-close largest-connected-component-size 5 "neighbour chain includes distant endpoints"
+  check-close connectivity 1 "connected chain"
+  make-test-flock [[-4 0 0] [-3 0 0] [-2 0 0] [3 0 0] [4 0 0]]
+    n-values 5 [[0 1 0]]
+  measure-collective-state
+  check-close largest-connected-component-size 3 "largest of two components"
+  check-close connectivity 0.6 "fragmented connectivity fraction"
+  check-close polarization 1 "aligned headings do not imply connectivity"
+  make-test-flock [[-4 0 0] [-2 0 0] [0 0 0] [2 0 0] [4 0 0]]
+    n-values 5 [[0 1 0]]
+  measure-collective-state
+  check-close connectivity 0.2 "all isolated components"
+  resize-world -5 5 -5 5 -5 5
+  make-test-flock [[5.4 0 0] [-5.4 0 0] [0 0 0]] n-values 3 [[0 1 0]]
+  measure-collective-state
+  check-close connectivity (2 / 3) "component crosses periodic seam"
+  make-test-flock [[0 0 0]] [[0 1 0]]
+  measure-collective-state
+  check-close connectivity 1 "singleton connectivity"
+  make-test-flock [[0 0 0] [0 0 0]] [[0 1 0] [0 1 0]]
+  measure-collective-state
+  check-close connectivity 1 "coincident boids are graph neighbours"
+  set perception-radius saved-radius
+  setup
+  print "PASS: connected chains, fragmented/isolated populations and periodic connectivity."
+end
+
+to check-success-and-timeout
+  let saved-angle angle-tolerance
+  let saved-polarization minimum-polarization
+  let saved-connectivity minimum-connectivity-required
+  let saved-hold hold-duration
+  let saved-deadline deadline
+  set angle-tolerance 10
+  set minimum-polarization 0.95
+  set minimum-connectivity-required 0.95
+  set hold-duration 2
+  set deadline 4
+  setup
+  set directional-error-defined? true
+  set directional-error 10
+  set polarization 0.95
+  set connectivity 0.95
+  if not success-criteria-met? [ error "Success thresholds must be inclusive." ]
+  set directional-error 10.01
+  if success-criteria-met? [ error "Excessive directional error was accepted." ]
+  set directional-error 10
+  set polarization 0.949
+  if success-criteria-met? [ error "Insufficient polarization was accepted." ]
+  set polarization 0.95
+  set connectivity 0.949
+  if success-criteria-met? [ error "Insufficient connectivity was accepted." ]
+  set connectivity 0.95
+  set directional-error-defined? false
+  set directional-error false
+  if success-criteria-met? [ error "Undefined direction cannot satisfy success." ]
+  set directional-error-defined? true
+  set directional-error 0
+  initialize-run-status
+  update-run-status
+  check-close consecutive-success-ticks 0 "setup does not contribute to hold"
+  tick
+  update-run-status
+  check-close consecutive-success-ticks 1 "first completed successful tick"
+  update-run-status
+  check-close consecutive-success-ticks 1 "a snapshot cannot be counted twice"
+  set connectivity 0.5
+  tick
+  update-run-status
+  check-close consecutive-success-ticks 0 "failure resets the hold"
+  if run-outcome != "running" [ error "Temporary fragmentation must not terminate the run." ]
+  set connectivity 1
+  tick
+  update-run-status
+  tick
+  update-run-status
+  if run-outcome != "success" [ error "Success must take precedence at the deadline." ]
+  check-close acquisition-tick 4 "acquisition is the hold-completion tick"
+  check-close fragmentation-events 1 "fragmentation entry count"
+  check-close fragmented-ticks 1 "fragmentation duration"
+  check-close minimum-connectivity-observed 0.5 "minimum connectivity diagnostic"
+  let final-state movement-snapshot
+  go
+  check-close ticks 4 "finished success does not advance"
+  if movement-snapshot != final-state [ error "Finished success moved boids." ]
+
+  setup
+  set directional-error-defined? true
+  set directional-error 90
+  repeat 4 [ tick update-run-status ]
+  if run-outcome != "timeout" or acquisition-tick != false [ error "Failed hold must time out with no acquisition tick." ]
+  if acquisition-tick-for-export != "" [ error "Timeout acquisition must export as missing." ]
+  go
+  check-close ticks 4 "finished timeout does not advance"
+
+  ; H > T is valid configuration, but even uninterrupted success cannot finish.
+  set hold-duration 5
+  setup
+  set directional-error-defined? true
+  set directional-error 0
+  set polarization 1
+  set connectivity 1
+  repeat 4 [ tick update-run-status ]
+  if run-outcome != "timeout" [ error "A hold unfinished at the deadline must time out." ]
+  set angle-tolerance saved-angle
+  set minimum-polarization saved-polarization
+  set minimum-connectivity-required saved-connectivity
+  set hold-duration saved-hold
+  set deadline saved-deadline
+  setup
+  print "PASS: inclusive success, undefined direction, hold reset and deadline precedence."
+end
+
+to check-public-success-pipeline
+  let saved-strategy strategy
+  let saved-hold hold-duration
+  let saved-deadline deadline
+  let saved-step time-step
+  set strategy "baseline"
+  set hold-duration 2
+  set deadline 5
+  set time-step 0.5
+  setup
+  make-test-flock [[0 0 0]] [[1 0 0]]
+  set target-direction [1 0 0]
+  measure-collective-state
+  initialize-run-status
+  go
+  if run-outcome != "running" [ error "One tick must not complete a two-tick hold." ]
+  go
+  if run-outcome != "success" [ error "Public go did not measure and terminate after the complete hold." ]
+  check-close acquisition-tick 2 "acquisition time is in ticks, not simulated time units"
+  check-close polarization 1 "public go measures committed headings"
+  check-close directional-error 0 "public go measures target error"
+  check-close connectivity 1 "public go measures committed connectivity"
+  check-close observed-agent-ticks 2 "no extra movement after acquisition"
+
+  ; Here agreement changes during movement, so a measurement taken before
+  ; commit would fail even though every direction is individually valid.
+  setup
+  make-test-flock [[0 0 0] [2 0 0]] [[1 0 0] [0 1 0]]
+  measure-collective-state
+  initialize-run-status
+  let old-polarization polarization
+  go
+  let committed-headings map [current-boid -> [heading-vector] of current-boid] sort boids
+  check-vector collective-mean-heading (mean-vector committed-headings) "mean uses committed headings"
+  check-close polarization (vector-length mean-vector committed-headings) "polarization uses committed headings"
+  if polarization <= old-polarization [ error "This convergence fixture must increase agreement during go." ]
+
+  ; Two isolated boids move towards each other and cross the perception
+  ; boundary. Connectivity must describe their new positions immediately.
+  setup
+  let half-gap (perception-radius + desired-speed * time-step) / 2
+  make-test-flock (list (list (- half-gap) 0 0) (list half-gap 0 0)) [[1 0 0] [-1 0 0]]
+  measure-collective-state
+  initialize-run-status
+  check-close connectivity 0.5 "separate components before movement"
+  go
+  check-close connectivity 1 "new neighbour edge measured after movement"
+  if instantaneous-success? [ error "Opposing headings cannot succeed merely by reconnecting." ]
+
+  ; Two separate fragmentation episodes, independent of termination.
+  set hold-duration 50
+  set deadline 10
+  setup
+  foreach [0.5 0.5 1 0.5] [ observed-connectivity ->
+    set connectivity observed-connectivity
+    tick
+    update-run-status
+  ]
+  check-close fragmentation-events 2 "fragmentation counts entries, not every fragmented tick"
+  check-close fragmented-ticks 3 "fragmentation duration counts completed ticks"
+  set strategy saved-strategy
+  set hold-duration saved-hold
+  set deadline saved-deadline
+  set time-step saved-step
+  setup
+  print "PASS: public go integrates post-commit metrics, acquisition and fragmentation diagnostics."
+end
+
+to check-static-repeatability
+  let saved-strategy strategy
+  let saved-proportion requested-informed-proportion
+  set strategy "static"
+  set requested-informed-proportion 0.2
+  check-synchronous-flocking
+  let first-state (list movement-snapshot diagnostic-snapshot collective-mean-heading
+    polarization directional-error connectivity consecutive-success-ticks run-outcome)
+  setup
+  random-seed 54321
+  repeat 30 [ go ]
+  let second-state (list movement-snapshot diagnostic-snapshot collective-mean-heading
+    polarization directional-error connectivity consecutive-success-ticks run-outcome)
+  if first-state != second-state [ error "Static movement, diagnostics or metrics are not repeatable." ]
+  set strategy saved-strategy
+  set requested-informed-proportion saved-proportion
+  setup
+  print "PASS: static strategy preserves synchronous staging and deterministic metrics."
+end
+
+to check-stage-3-invalid-settings
+  let saved-strategy strategy
+  ; A native chooser rejects an unsupported value at assignment, before
+  ; setup validation runs. Catch that expected error at the assignment itself.
+  let rejected? false
+  carefully [ set strategy "adaptive" ] [ set rejected? true ]
+  if not rejected? [ error "The strategy chooser accepted an unsupported strategy." ]
+  set strategy saved-strategy
+  let saved-proportion requested-informed-proportion
+  set requested-informed-proportion 1.1
+  expect-setup-error "requested-informed-proportion must be between 0 and 1."
+  set requested-informed-proportion saved-proportion
+  let saved-weight base-influence-weight
+  set base-influence-weight -1
+  expect-setup-error "base-influence-weight cannot be negative."
+  set base-influence-weight saved-weight
+  let saved-hold hold-duration
+  set hold-duration 0
+  expect-setup-error "hold-duration must be a positive whole number of ticks."
+  set hold-duration saved-hold
+  let saved-deadline deadline
+  set deadline 1.5
+  expect-setup-error "deadline must be a positive whole number of ticks."
+  set deadline saved-deadline
+  let saved-polarization minimum-polarization
+  set minimum-polarization 1.1
+  expect-setup-error "minimum-polarization must be between 0 and 1."
+  set minimum-polarization saved-polarization
+  setup
+  print "PASS: invalid Stage 3 settings and unsupported strategies are rejected."
+end
+
+to run-baseline-regression
+  ; tests/stage-3-regression.xml fixes the exact original Stage 2 parameters.
+  ; The fixture was recorded before adding targets, influence or metrics.
+  setup
+  repeat 30 [ go ]
+  file-open "tests/stage-2-baseline-state.txt"
+  let expected-state file-read
+  file-close
+  if movement-snapshot != expected-state [ error "Baseline movement differs from the preserved Stage 2 trajectory." ]
+  print "PASS: all 25 baseline positions and headings exactly match Stage 2 at tick 30 (seed 100)."
+end

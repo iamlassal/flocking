@@ -1,0 +1,109 @@
+; Obstacles are stationary spheres, separate from the boid population.
+; Their stored centres/radii, rather than their rendered shapes, define contact.
+
+to validate-obstacle-settings
+  if obstacle-radius-factor <= 0 [ error "obstacle-radius-factor must be positive." ]
+  if obstacle-distance-factor <= 0 [ error "obstacle-distance-factor must be positive." ]
+  if lookahead-distance <= 0 [ error "lookahead-distance must be positive." ]
+  if safety-margin < 0 [ error "safety-margin cannot be negative." ]
+  if contact-clearance < 0 [ error "contact-clearance cannot be negative." ]
+  if angular-ring-spacing <= 0 or angular-ring-spacing > 180 [ error "angular-ring-spacing must be in (0, 180]." ]
+  if azimuth-arc-spacing <= 0 or azimuth-arc-spacing > 360 [ error "azimuth-arc-spacing must be in (0, 360]." ]
+end
+
+to-report predictive-contact-distance [start intended-heading]
+  report obstacle-contact-distance start intended-heading lookahead-distance safety-margin
+end
+
+to initialize-obstacles
+  set local-avoidance-directions []
+  set reachable-avoidance-directions []
+  set run-environment environment
+  let placement-directions []
+  if run-environment = "E1" [ set placement-directions (list initial-reference-direction) ]
+  if run-environment = "E2" [ set placement-directions (list target-direction) ]
+  if run-environment = "E3" [
+    ; Reference and target are perpendicular, so their normalized sum lies
+    ; halfway between them, at 45 degrees in the turning plane.
+    set placement-directions (list initial-reference-direction
+      (unit-or-zero (vector-add initial-reference-direction target-direction)) target-direction)
+  ]
+  let radius obstacle-radius-factor * nominal-flock-radius
+  let centre-distance obstacle-distance-factor * nominal-flock-radius
+  foreach placement-directions [ direction ->
+    let centre vector-scale direction centre-distance
+    validate-sphere-world-fit centre radius
+    add-spherical-obstacle centre radius
+  ]
+  validate-obstacle-layout
+end
+
+to validate-sphere-world-fit [centre radius]
+  let lower-bounds (list (min-pxcor - 0.5) (min-pycor - 0.5) (min-pzcor - 0.5))
+  let upper-bounds (list (max-pxcor + 0.5) (max-pycor + 0.5) (max-pzcor + 0.5))
+  (foreach centre lower-bounds upper-bounds [ [coordinate lower upper] ->
+    if coordinate - radius < lower or coordinate + radius > upper [
+      error "Infeasible obstacle layout: a physical sphere does not fit inside the initial world bounds."
+    ]
+  ])
+end
+
+to validate-obstacle-layout
+  foreach sort obstacles [ sphere ->
+    let centre [sphere-centre] of sphere
+    let radius [sphere-radius] of sphere
+    if 2 * radius > min (list world-width world-height world-depth) [
+      error "Infeasible obstacle layout: a sphere overlaps its own periodic image."
+    ]
+    foreach sort obstacles [ other-sphere ->
+      if [who] of other-sphere > [who] of sphere [
+        let centre-separation vector-length (periodic-displacement centre [sphere-centre] of other-sphere)
+        if centre-separation < radius + [sphere-radius] of other-sphere [
+          error "Infeasible obstacle layout: physical spheres overlap, including periodic images."
+        ]
+      ]
+    ]
+    foreach sort boids [ current-boid ->
+      if vector-length (periodic-displacement centre [boid-position] of current-boid) < radius [
+        error "Infeasible obstacle layout: an initial boid penetrates a physical sphere."
+      ]
+    ]
+  ]
+end
+
+to add-spherical-obstacle [centre radius]
+  if radius <= 0 [ error "An obstacle radius must be positive." ]
+  create-obstacles 1 [
+    set sphere-centre wrap-position centre
+    set sphere-radius radius
+    setxyz (item 0 sphere-centre) (item 1 sphere-centre) (item 2 sphere-centre)
+    set shape "circle"  ; NetLogo renders the circle as a sphere in 3D.
+    set size 2 * sphere-radius
+    set color gray
+    set heading 0
+    set pitch 0
+    set roll 0
+  ]
+end
+
+to-report obstacle-layout
+  report map [sphere -> (list [sphere-centre] of sphere [sphere-radius] of sphere)] sort obstacles
+end
+
+to-report obstacle-images-in-box [lower-corner upper-corner extra-radius]
+  let spheres []
+  foreach sort obstacles [ sphere ->
+    let radius [sphere-radius] of sphere + extra-radius
+    let centres periodic-sphere-centres lower-corner upper-corner [sphere-centre] of sphere radius
+    foreach centres [ centre -> set spheres lput (list centre radius) spheres ]
+  ]
+  report spheres
+end
+
+to-report obstacle-contact-distance [start direction segment-length extra-radius]
+  let finish vector-add start (vector-scale direction segment-length)
+  let lower-corner (map [[start-part finish-part] -> min (list start-part finish-part)] start finish)
+  let upper-corner (map [[start-part finish-part] -> max (list start-part finish-part)] start finish)
+  report first-sphere-contact start direction segment-length
+    (obstacle-images-in-box lower-corner upper-corner extra-radius)
+end

@@ -1,0 +1,134 @@
+; Avoidance selects a heading afresh from the current snapshot on every tick.
+; Cached LOCAL sample directions are geometry, not remembered avoidance choices.
+
+to prepare-avoidance-directions
+  let effective-turn-limit min (list 180 (maximum-turn-rate * time-step))
+  let changed-rings? (prepared-ring-spacing != angular-ring-spacing or prepared-azimuth-spacing != azimuth-arc-spacing)
+  if changed-rings? [
+    set local-avoidance-directions angular-ring-directions angular-ring-spacing azimuth-arc-spacing
+    set prepared-ring-spacing angular-ring-spacing
+    set prepared-azimuth-spacing azimuth-arc-spacing
+  ]
+  if changed-rings? or prepared-turn-limit != effective-turn-limit or empty? reachable-avoidance-directions [
+    set reachable-avoidance-directions []
+    let seen-direction-keys []
+    foreach local-avoidance-directions [ direction ->
+      let reachable turn-towards [0 0 1] direction effective-turn-limit
+      ; Rounded components are used ONLY as duplicate keys. Keep the original
+      ; unrounded vector for movement. Clamped rings otherwise repeat headings.
+      let direction-key map [component -> precision component 12] reachable
+      if not member? direction-key seen-direction-keys [
+        set seen-direction-keys lput direction-key seen-direction-keys
+        set reachable-avoidance-directions lput reachable reachable-avoidance-directions
+      ]
+    ]
+    set prepared-turn-limit effective-turn-limit
+  ]
+end
+
+to-report avoidance-choice [start current-heading intended-heading]
+  ; Every candidate segment fits in this box. Enumerate periodic images once
+  ; for the whole search, including copies beyond the nearest obstacle image.
+  let reach (list lookahead-distance lookahead-distance lookahead-distance)
+  let spheres obstacle-images-in-box (vector-subtract start reach)
+    (vector-add start reach) safety-margin
+  let first-side perpendicular-direction current-heading
+  let second-side vector-cross current-heading first-side
+  let best-heading current-heading
+  let best-distance -1
+  let best-angle 181
+
+  ; Local candidates are ordered by increasing reachable deviation. The
+  ; first safe one therefore wins; azimuth order resolves equal-angle ties.
+  ; Intended is tested last for fallback scoring (the caller found it unsafe).
+  let candidates map [local-direction -> local-direction-in-world local-direction
+    current-heading first-side second-side] reachable-avoidance-directions
+  set candidates replace-item 0 candidates current-heading
+  if not member? intended-heading candidates [ set candidates lput intended-heading candidates ]
+  foreach candidates [ candidate ->
+    let contact first-sphere-contact start candidate lookahead-distance spheres
+    if contact = false [ report (list candidate false) ]
+    let deviation angle-between current-heading candidate
+    ; Treat numerical round-off as a tie, then prefer the smaller turn.
+    ; Leaving equal scores unchanged preserves deterministic sample order.
+    if contact > best-distance + numerical-tolerance or
+      (abs (contact - best-distance) <= numerical-tolerance and deviation < best-angle - numerical-tolerance) [
+      set best-heading candidate
+      set best-distance contact
+      set best-angle deviation
+    ]
+  ]
+  report (list best-heading true)
+end
+
+to stage-obstacle-response
+  let intended-heading next-heading-vector
+  if predictive-contact-distance boid-position intended-heading != false [
+    set next-obstacle-threat? true
+    let choice avoidance-choice boid-position heading-vector intended-heading
+    set next-heading-vector first choice
+    set next-no-safe-direction? last choice
+    ; Emergency avoidance overrides ordinary steering, including influence.
+    set next-applied-directional-weight 0
+    set next-avoidance-turn vector-subtract next-heading-vector heading-vector
+  ]
+  let contact obstacle-contact-distance boid-position next-heading-vector next-travel-distance 0
+  if contact != false [
+    let permitted-distance max (list 0 (contact - contact-clearance))
+    if permitted-distance < next-travel-distance [
+      set next-collision-truncation? true
+      set next-travel-distance permitted-distance
+    ]
+  ]
+end
+
+to initialize-obstacle-diagnostics
+  set ever-threatened? false
+  set previous-avoidance-turn [0 0 0]
+  reset-staged-obstacle-diagnostics
+end
+
+to reset-staged-obstacle-diagnostics
+  set next-obstacle-threat? false
+  set next-no-safe-direction? false
+  set next-collision-truncation? false
+  set next-avoidance-turn [0 0 0]
+  set next-travel-distance desired-speed * time-step
+end
+
+to record-obstacle-diagnostics
+  if next-obstacle-threat? [
+    set total-obstacle-threats total-obstacle-threats + 1
+    set ever-threatened? true
+    ; Opposing changes on consecutive threatened steps are an oscillation
+    ; indicator, not proof of pathological behaviour. This memory is never
+    ; used to select a heading.
+    if vector-dot previous-avoidance-turn next-avoidance-turn < (- numerical-tolerance) [
+      set avoidance-turn-reversals avoidance-turn-reversals + 1
+    ]
+  ]
+  set previous-avoidance-turn next-avoidance-turn
+  if next-no-safe-direction? [ set total-no-safe-directions total-no-safe-directions + 1 ]
+  if next-collision-truncation? [ set total-collision-truncations total-collision-truncations + 1 ]
+  set total-realized-distance total-realized-distance + next-travel-distance
+  set total-truncated-distance total-truncated-distance + (desired-speed * time-step - next-travel-distance)
+end
+
+to-report unique-threatened-boids
+  report count boids with [ever-threatened?]
+end
+
+to-report fraction-ever-threatened
+  if not any? boids [ report 0 ]
+  report unique-threatened-boids / count boids
+end
+
+to-report obstacle-threat-rate
+  if observed-agent-ticks = 0 [ report 0 ]
+  report total-obstacle-threats / observed-agent-ticks
+end
+
+to-report collision-truncation-rate
+  if observed-agent-ticks = 0 [ report 0 ]
+  report total-collision-truncations / observed-agent-ticks
+end

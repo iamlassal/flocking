@@ -1,0 +1,113 @@
+<?xml version='1.0' encoding='utf-8'?>
+<experiments>
+  <experiment name="stage-3-paired-pilots" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false" timeLimit="2000">
+    <setup>setup</setup>
+    <go>go</go>
+    <metrics>
+      <metric>count boids</metric>
+      <metric>ticks</metric>
+      <metric>run-strategy</metric>
+      <metric>informed-count</metric>
+      <metric>actual-informed-proportion</metric>
+      <metric>initial-reference-direction</metric>
+      <metric>target-direction</metric>
+      <metric>realized-world-side</metric>
+      <metric>realized-world-density</metric>
+      <metric>actual-initial-radius</metric>
+      <metric>polarization</metric>
+      <metric>directional-error-defined?</metric>
+      <metric>directional-error</metric>
+      <metric>connectivity</metric>
+      <metric>minimum-connectivity-observed</metric>
+      <metric>consecutive-success-ticks</metric>
+      <metric>run-outcome</metric>
+      <metric>acquisition-tick-for-export</metric>
+      <metric>fragmentation-events</metric>
+      <metric>fragmented-ticks</metric>
+      <metric>total-applied-directional-weight</metric>
+      <metric>mean-applied-directional-weight</metric>
+      <metric>informed-normal-agent-ticks</metric>
+      <metric>observed-agent-ticks</metric>
+      <metric>total-separation-activations</metric>
+      <metric>total-personal-space-violations</metric>
+      <metric>total-isolated-agent-ticks</metric>
+      <metric>total-coincident-neighbour-observations</metric>
+      <metric>total-undefined-alignment-means</metric>
+      <metric>total-undefined-cohesion-directions</metric>
+      <metric>total-undefined-steering-directions</metric>
+    </metrics>
+    <constants>
+      <enumeratedValueSet variable="boid-count">
+        <value value="100" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="seed">
+        <value value="101" />
+        <value value="202" />
+        <value value="303" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="time-step">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="desired-speed">
+        <value value="0.1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="maximum-turn-rate">
+        <value value="5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="lattice-spacing">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="world-side-factor">
+        <value value="10" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="position-jitter-fraction">
+        <value value="0.15" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="initial-cone-half-angle">
+        <value value="15" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="perception-radius">
+        <value value="3" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="separation-radius">
+        <value value="0.8" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="persistence-weight">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="alignment-weight">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="cohesion-weight">
+        <value value="0.5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="strategy">
+        <value value="&quot;baseline&quot;" />
+        <value value="&quot;static&quot;" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="requested-informed-proportion">
+        <value value="0.1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="base-influence-weight">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="angle-tolerance">
+        <value value="10" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="minimum-polarization">
+        <value value="0.95" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="minimum-connectivity-required">
+        <value value="0.95" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="hold-duration">
+        <value value="50" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="deadline">
+        <value value="2000" />
+      </enumeratedValueSet>
+    </constants>
+    <exitCondition>run-outcome != "running"</exitCondition>
+    <runMetricsCondition>ticks mod 100 = 0</runMetricsCondition>
+  </experiment>
+</experiments>

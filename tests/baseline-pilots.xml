@@ -1,0 +1,75 @@
+<?xml version='1.0' encoding='utf-8'?>
+<experiments>
+  <experiment name="stage-2-baseline-pilots" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="true" timeLimit="300">
+    <setup>setup</setup>
+    <go>go</go>
+    <metrics>
+      <metric>count boids</metric>
+      <metric>ticks</metric>
+      <metric>nominal-flock-radius</metric>
+      <metric>realized-world-side</metric>
+      <metric>realized-world-density</metric>
+      <metric>actual-initial-radius</metric>
+      <metric>pilot-heading-agreement</metric>
+      <metric>pilot-isolated-fraction</metric>
+      <metric>pilot-mean-neighbour-count</metric>
+      <metric>pilot-separation-fraction</metric>
+      <metric>observed-agent-ticks</metric>
+      <metric>total-personal-space-violations</metric>
+      <metric>total-separation-activations</metric>
+      <metric>total-isolated-agent-ticks</metric>
+      <metric>total-coincident-neighbour-observations</metric>
+      <metric>total-undefined-alignment-means</metric>
+      <metric>total-undefined-cohesion-directions</metric>
+      <metric>total-undefined-steering-directions</metric>
+    </metrics>
+    <constants>
+      <enumeratedValueSet variable="strategy"><value value="&quot;baseline&quot;" /></enumeratedValueSet>
+      <enumeratedValueSet variable="boid-count">
+        <value value="25" />
+        <value value="100" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="seed">
+        <value value="101" />
+        <value value="202" />
+        <value value="303" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="time-step">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="desired-speed">
+        <value value="0.1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="maximum-turn-rate">
+        <value value="5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="lattice-spacing">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="world-side-factor">
+        <value value="10" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="position-jitter-fraction">
+        <value value="0.15" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="initial-cone-half-angle">
+        <value value="15" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="perception-radius">
+        <value value="3" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="separation-radius">
+        <value value="0.8" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="persistence-weight">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="alignment-weight">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="cohesion-weight">
+        <value value="0.5" />
+      </enumeratedValueSet>
+    </constants>
+  </experiment>
+</experiments>

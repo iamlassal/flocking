@@ -1,0 +1,22 @@
+; Pilot-only observations for Stage 2 calibration. They do not affect steering
+; and do not implement the target, connectivity or success logic of Stage 3.
+
+to-report pilot-heading-agreement
+  ; Length 1 means all headings agree; opposing headings reduce the length.
+  let headings map [current-boid -> [heading-vector] of current-boid] sort boids
+  report vector-length (mean-vector headings)
+end
+
+to-report pilot-isolated-fraction
+  let neighbour-counts map [current-boid -> length [perceived-neighbours] of current-boid] sort boids
+  report (length filter [neighbour-count -> neighbour-count = 0] neighbour-counts) / count boids
+end
+
+to-report pilot-mean-neighbour-count
+  report mean map [current-boid -> length [perceived-neighbours] of current-boid] sort boids
+end
+
+to-report pilot-separation-fraction
+  if observed-agent-ticks = 0 [ report 0 ]
+  report total-separation-activations / observed-agent-ticks
+end

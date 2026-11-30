@@ -1,0 +1,448 @@
+; These checks build on the geometry checks, using small deterministic cases.
+
+to run-stage-2-checks
+  let saved-strategy strategy
+  set strategy "baseline"
+  run-stage-1-checks
+  check-world-sizing
+  check-lattice-initialization
+  check-heading-initialization
+  check-neighbour-detection
+  check-alignment
+  check-cohesion
+  check-weighted-separation
+  check-normal-steering
+  check-separation-priority
+  check-isolated-flocking
+  check-synchronous-flocking
+  check-invalid-settings
+  set strategy saved-strategy
+  setup
+  print "PASS: all stage 1 and stage 2 checks."
+end
+
+to check-world-sizing
+  let saved-population boid-count
+  let saved-spacing lattice-spacing
+  let saved-factor world-side-factor
+  set lattice-spacing 1
+  set world-side-factor 10
+  set boid-count 8
+  setup
+  let small-radius nominal-flock-radius
+  let small-density nominal-world-density
+  check-close nominal-flock-density 1 "nominal lattice density"
+  check-close realized-world-side 13 "world side rounds up to odd length"
+  check-close realized-world-density (8 / (13 ^ 3)) "realized density"
+  set boid-count 64
+  setup
+  check-close nominal-flock-radius (2 * small-radius) "eightfold population doubles nominal radius"
+  check-close nominal-world-density small-density "nominal world density stays fixed"
+  check-close world-width world-height "cubic world height"
+  check-close world-width world-depth "cubic world depth"
+  set boid-count saved-population
+  set lattice-spacing saved-spacing
+  set world-side-factor saved-factor
+  setup
+  print "PASS: population-dependent world sizing."
+end
+
+to check-lattice-initialization
+  let saved-population boid-count
+  let saved-jitter position-jitter-fraction
+  let saved-factor world-side-factor
+  foreach [1 2 7 8 25 100] [ population ->
+    set boid-count population
+    setup
+    check-close count boids population "exact lattice population"
+    let sites map [current-boid -> [initial-lattice-position] of current-boid] sort boids
+    check-close length remove-duplicates sites population "unique lattice sites"
+    check-vector mean-vector sites [0 0 0] "centred lattice before jitter"
+    foreach sort boids [ current-boid ->
+      ask current-boid [
+        let jitter-distance vector-length (vector-subtract boid-position initial-lattice-position)
+        if jitter-distance > position-jitter-fraction * lattice-spacing + numerical-tolerance [
+          error "Position jitter exceeded its total 3D bound."
+        ]
+        if vector-length boid-position > initial-envelope-radius + numerical-tolerance [
+          error "An initial position escaped its declared envelope."
+        ]
+      ]
+    ]
+  ]
+  let nearest-sites spherical-lattice-sites 7
+  if nearest-sites != [[0 0 0] [-1 0 0] [0 -1 0] [0 0 -1] [0 0 1] [0 1 0] [1 0 0]] [
+    error "Nearest-site selection or lattice tie-breaking changed."
+  ]
+  set position-jitter-fraction 0
+  set boid-count 1
+  setup
+  check-vector [boid-position] of boid 0 [0 0 0] "single unjittered site"
+  if initial-enclosing-density != false [ error "Zero-radius density must be undefined." ]
+  set world-side-factor 1
+  let rejected? false
+  carefully [ setup ] [ set rejected? true ]
+  if not rejected? [ error "An infeasible world was accepted." ]
+  set boid-count saved-population
+  set position-jitter-fraction saved-jitter
+  set world-side-factor saved-factor
+  setup
+  print "PASS: exact spherical lattice, jitter bound and feasibility rejection."
+end
+
+to check-heading-initialization
+  setup
+  check-close (vector-length initial-reference-direction) 1 "reference direction has unit length"
+  foreach sort boids [ current-boid ->
+    ask current-boid [
+      check-close (vector-length heading-vector) 1 "initial heading has unit length"
+      if angle-between heading-vector initial-reference-direction > initial-cone-half-angle + 0.00001 [
+        error "An initial heading escaped its cone."
+      ]
+    ]
+  ]
+  ; Fixed-seed moment checks supplement the geometric bounds. Uniform pitch
+  ; or a uniform cone angle would give different distributions.
+  random-seed 24680
+  let sphere-samples n-values 4000 [sample-sphere-direction]
+  if vector-length (mean-vector sphere-samples) > 0.04 [ error "Sphere samples have a directional bias." ]
+  foreach [0 1 2] [ coordinate-index ->
+    let mean-square mean map [direction -> (item coordinate-index direction) ^ 2] sphere-samples
+    if abs (mean-square - 1 / 3) > 0.025 [ error "Sphere samples are not distributed evenly across axes." ]
+  ]
+  let reference unit-or-zero [1 2 3]
+  let cone-samples n-values 4000 [sample-cone-direction reference 15]
+  let forward-components map [direction -> vector-dot direction reference] cone-samples
+  if min forward-components < cos 15 - numerical-tolerance [ error "Cone samples exceeded 15 degrees." ]
+  if abs (mean forward-components - (1 + cos 15) / 2) > 0.001 [
+    error "Cone samples do not have the expected uniform solid-angle mean."
+  ]
+  let expected-mean vector-scale reference ((1 + cos 15) / 2)
+  if vector-length (vector-subtract mean-vector cone-samples expected-mean) > 0.01 [
+    error "Cone azimuth sampling has a directional bias."
+  ]
+  check-vector (sample-cone-direction reference 0) reference "zero-width cone"
+  setup
+  print "PASS: reference direction and uniform solid-angle cone headings."
+end
+
+to check-neighbour-detection
+  let saved-radius perception-radius
+  set perception-radius 3
+  setup
+  make-test-flock [[0 0 0] [3 0 0] [0 0 3] [3 3 0] [0 0 0]]
+    [[1 0 0] [1 0 0] [1 0 0] [1 0 0] [1 0 0]]
+  ask boid 0 [
+    let neighbour-identities map [neighbour -> [who] of neighbour] sort (other boids in-radius perception-radius)
+    if neighbour-identities != [1 2 4] [ error "Perception boundary, z distance, coincidence or self exclusion is wrong." ]
+  ]
+  ; Noncubic dimensions exercise native wrapping on every axis.
+  resize-world -2 2 -3 3 0 8
+  make-test-flock [[2.4 3.4 8.4] [-2.4 -3.4 -0.4] [0 0 4]]
+    [[1 0 0] [0 1 0] [0 0 1]]
+  set perception-radius 0.5
+  ask boid 0 [
+    if sort (other boids in-radius perception-radius) != (list boid 1) [ error "A neighbour across the seams was missed." ]
+  ]
+  check-neighbour-symmetry-and-distance
+  set perception-radius saved-radius
+  setup
+  check-neighbour-symmetry-and-distance
+  print "PASS: periodic neighbourhoods, inclusive radius and neighbour symmetry."
+end
+
+to check-neighbour-symmetry-and-distance
+  foreach sort boids [ current-boid ->
+    ask current-boid [
+      let origin boid-position
+      let other-boids sort other boids
+      let expected-neighbours filter [neighbour ->
+        vector-length (periodic-displacement origin [boid-position] of neighbour) <= perception-radius
+      ] other-boids
+      if perceived-neighbours != expected-neighbours [
+        error "Native perception disagrees with explicit minimum-image distances."
+      ]
+      foreach perceived-neighbours [ neighbour ->
+        if not member? current-boid [perceived-neighbours] of neighbour [
+          error "Neighbour detection is not symmetric."
+        ]
+      ]
+    ]
+  ]
+end
+
+to check-alignment
+  setup
+  make-test-flock [[0 0 0] [1 0 0] [-1 0 0]] [[0 0 1] [1 0 0] [0 1 0]]
+  ask boid 0 [
+    check-vector (mean-neighbour-heading (list boid 1 boid 2)) [0.5 0.5 0] "raw alignment mean excludes self"
+    check-vector (mean-neighbour-heading []) [0 0 0] "empty alignment"
+  ]
+  ask boid 2 [ set heading-vector [-1 0 0] ]
+  ask boid 0 [
+    check-vector (mean-neighbour-heading (list boid 1 boid 2)) [0 0 0] "opposing neighbours cancel alignment"
+  ]
+  setup
+  print "PASS: alignment preserves the raw neighbour mean."
+end
+
+to check-cohesion
+  setup
+  resize-world -5 5 -5 5 -5 5
+  make-test-flock [[5.25 0 0] [-5.25 0 0] [4.25 0 0]] [[0 1 0] [0 1 0] [0 1 0]]
+  ask boid 0 [
+    check-vector (mean-vector (neighbour-displacements (list boid 1 boid 2)))
+      [-0.25 0 0] "cohesion uses local seam displacements"
+    check-vector (mean-vector (neighbour-displacements [])) [0 0 0] "empty cohesion"
+  ]
+  make-test-flock [[0 0 0] [1 0 0] [-1 0 0]] [[0 1 0] [0 1 0] [0 1 0]]
+  ask boid 0 [
+    check-vector (mean-vector (neighbour-displacements (list boid 1 boid 2)))
+      [0 0 0] "symmetric neighbours cancel cohesion"
+  ]
+  setup
+  print "PASS: cohesion uses mean periodic displacements."
+end
+
+to check-weighted-separation
+  let saved-radius separation-radius
+  set separation-radius 0.8
+  let offsets [[0.2 0 0] [0 0.6 0] [0.8 0 0] [1 0 0]]
+  let close-offsets personal-space-displacements offsets
+  if close-offsets != [[0.2 0 0] [0 0.6 0]] [ error "Separation must exclude its exact boundary." ]
+  check-vector (separation-direction close-offsets) (unit-or-zero [-3 -1 0]) "distance-weighted separation"
+  check-vector (separation-direction [[0.4 0 0] [-0.4 0 0]]) [0 0 0] "separation cancellation"
+  check-vector (separation-direction [[0 0 0]]) [0 0 0] "coincident separation is undefined"
+  check-vector (separation-direction [[0 0 0] [0.4 0 0]]) [-1 0 0] "coincidence does not hide other close neighbours"
+  check-vector (separation-direction []) [0 0 0] "empty separation"
+  set separation-radius saved-radius
+  print "PASS: weighted separation, strict radius and undefined displacement handling."
+end
+
+to check-normal-steering
+  let saved-persistence persistence-weight
+  let saved-alignment alignment-weight
+  let saved-cohesion cohesion-weight
+  set persistence-weight 1
+  set alignment-weight 2
+  set cohesion-weight 3
+  check-vector (normal-steering-direction [1 0 0] [0 0.2 0] [0 0 20] 0)
+    (unit-or-zero [1 2 3]) "each behaviour normalized before weighting"
+  check-vector (normal-steering-direction [1 0 0] [0 0 0] [0 0 0] 0)
+    [1 0 0] "isolated normal steering uses persistence"
+  set persistence-weight 0
+  set cohesion-weight 0
+  check-vector (normal-steering-direction [1 0 0] [0 2 0] [0 0 1] 0)
+    [0 1 0] "alignment-only steering"
+  set alignment-weight 0
+  set cohesion-weight 1
+  check-vector (normal-steering-direction [1 0 0] [0 2 0] [0 0 1] 0)
+    [0 0 1] "cohesion-only steering"
+  set cohesion-weight 0
+  check-vector (normal-steering-direction [1 0 0] [0 2 0] [0 0 1] 0)
+    [0 0 0] "all weights zero"
+  set persistence-weight 1
+  set alignment-weight 1
+  check-vector (normal-steering-direction [1 0 0] [-1 0 0] [0 0 0] 0)
+    [0 0 0] "normal steering cancellation"
+  set persistence-weight saved-persistence
+  set alignment-weight saved-alignment
+  set cohesion-weight saved-cohesion
+  print "PASS: persistence and independently normalized weighted steering."
+end
+
+to check-separation-priority
+  let saved-radius separation-radius
+  let saved-perception perception-radius
+  let saved-turn-rate maximum-turn-rate
+  let saved-step time-step
+  set separation-radius 0.8
+  set perception-radius 3
+  set maximum-turn-rate 5
+  set time-step 1
+  setup
+  make-test-flock [[0 0 0] [0.2 0 0] [0 0.6 0]] [[0 0 1] [0 1 0] [0 1 0]]
+  ask boid 0 [
+    stage-flocking-step
+    check-vector desired-heading-vector (unit-or-zero [-3 -1 0]) "separation overrides normal steering"
+    check-close next-personal-space-count 2 "personal-space violations count neighbours"
+    check-close (angle-between heading-vector next-heading-vector) 5 "weighted separation uses the usual turn bound"
+  ]
+  ; The separation sum is zero, while normal alignment would turn north.
+  make-test-flock [[0 0 0] [0.4 0 0] [-0.4 0 0]] [[1 0 0] [0 1 0] [0 1 0]]
+  ask boid 0 [
+    stage-flocking-step
+    check-vector desired-heading-vector [0 0 0] "cancelled separation stays undefined"
+    check-vector next-heading-vector heading-vector "cancelled separation does not fall through"
+    record-flocking-diagnostics
+  ]
+  check-close total-separation-activations 1 "one activation per separating agent-tick"
+  check-close total-personal-space-violations 2 "directed close-neighbour count"
+  check-close total-undefined-steering-directions 1 "cancelled separation diagnostic"
+  make-test-flock [[0 0 0] [0 0 0]] [[1 0 0] [0 1 0]]
+  ask boid 0 [
+    stage-flocking-step
+    check-close next-coincident-neighbour-count 1 "coincident displacement diagnostic"
+    check-close next-personal-space-count 1 "coincidence still activates separation"
+    check-vector next-heading-vector heading-vector "coincidence preserves heading without random search"
+  ]
+  set separation-radius saved-radius
+  set perception-radius saved-perception
+  set maximum-turn-rate saved-turn-rate
+  set time-step saved-step
+  setup
+  print "PASS: strict separation priority, cancellation and coincidence diagnostics."
+end
+
+to check-isolated-flocking
+  let saved-persistence persistence-weight
+  set persistence-weight 1
+  setup
+  make-test-flock [[0 0 0]] [[1 0 0]]
+  go
+  ask boid 0 [
+    check-close next-neighbour-count 0 "solitary boid has no neighbours"
+    check-vector next-mean-neighbour-heading [0 0 0] "isolation gives zero alignment"
+    check-vector next-mean-neighbour-displacement [0 0 0] "isolation gives zero cohesion"
+    check-vector heading-vector [1 0 0] "isolated persistence maintains heading"
+  ]
+  set persistence-weight 0
+  go
+  ask boid 0 [
+    check-vector desired-heading-vector [0 0 0] "isolated zero persistence is undefined"
+    check-vector heading-vector [1 0 0] "undefined normal steering keeps heading"
+  ]
+  check-close total-isolated-agent-ticks 2 "isolation diagnostic"
+  check-close observed-agent-ticks 2 "diagnostics use actual agents, not the population widget"
+  check-close total-separation-activations 0 "isolation does not activate separation"
+  set persistence-weight saved-persistence
+  setup
+  print "PASS: isolated normal steering and undefined-direction fallback."
+end
+
+to check-synchronous-flocking
+  setup
+  let current-state movement-snapshot
+  let diagnostics-before diagnostic-snapshot
+  foreach sort boids [ current-boid -> ask current-boid [ stage-flocking-step ] ]
+  if movement-snapshot != current-state [ error "Staging changed current boid state." ]
+  if diagnostic-snapshot != diagnostics-before [ error "Staging committed diagnostics too early." ]
+  let forward-staged-state staged-flocking-snapshot
+  foreach reverse sort boids [ current-boid -> ask current-boid [ stage-flocking-step ] ]
+  if staged-flocking-snapshot != forward-staged-state [ error "Processing order changed the staged state." ]
+  foreach sort boids [ current-boid -> ask current-boid [ commit-movement record-flocking-diagnostics ] ]
+  let forward-committed-state movement-snapshot
+  let forward-diagnostics diagnostic-snapshot
+  setup
+  foreach reverse sort boids [ current-boid -> ask current-boid [ stage-flocking-step ] ]
+  foreach reverse sort boids [ current-boid -> ask current-boid [ commit-movement record-flocking-diagnostics ] ]
+  if movement-snapshot != forward-committed-state [ error "Processing order changed committed positions or headings." ]
+  if diagnostic-snapshot != forward-diagnostics [ error "Processing order changed diagnostics." ]
+  check-close observed-agent-ticks boid-count "diagnostic denominator counts actual commits"
+
+  ; Re-run the seeded initial snapshot with the public go pipeline.
+  setup
+  go
+  if movement-snapshot != forward-committed-state [ error "go differs from the verified two-pass update." ]
+  if diagnostic-snapshot != forward-diagnostics [ error "go differs from the verified diagnostic commit." ]
+  setup
+  let initial-state movement-snapshot
+  repeat 30 [
+    let previous-state movement-snapshot
+    go
+    check-flocking-movement-bounds previous-state
+  ]
+  let first-trajectory movement-snapshot
+  let first-diagnostics diagnostic-snapshot
+  setup
+  if movement-snapshot != initial-state [ error "Seeded flock initialization changed." ]
+  random-seed 9876
+  repeat 30 [ go ]
+  if movement-snapshot != first-trajectory or diagnostic-snapshot != first-diagnostics [
+    error "Flocking after setup depends on the random stream."
+  ]
+  check-close observed-agent-ticks (30 * boid-count) "agent-tick denominator after 30 steps"
+  print "PASS: synchronous flocking, processing-order independence and repeatable trajectories."
+end
+
+to check-flocking-movement-bounds [previous-state]
+  (foreach sort boids previous-state [ [current-boid old-state] ->
+    ask current-boid [
+      let old-position item 1 old-state
+      let old-heading item 2 old-state
+      check-close (vector-length heading-vector) 1 "flocking heading normalization"
+      check-close (vector-length (periodic-displacement old-position boid-position))
+        (desired-speed * time-step) "flocking keeps desired speed"
+      if angle-between old-heading heading-vector > maximum-turn-rate * time-step + 0.00001 [
+        error "Flocking exceeded the angular movement bound."
+      ]
+    ]
+  ])
+end
+
+to check-invalid-settings
+  let saved-spacing lattice-spacing
+  set lattice-spacing 0
+  expect-setup-error "lattice-spacing must be positive."
+  set lattice-spacing saved-spacing
+  let saved-jitter position-jitter-fraction
+  set position-jitter-fraction -0.1
+  expect-setup-error "position-jitter-fraction cannot be negative."
+  set position-jitter-fraction saved-jitter
+  let saved-cone initial-cone-half-angle
+  set initial-cone-half-angle 181
+  expect-setup-error "initial-cone-half-angle must be between 0 and 180 degrees."
+  set initial-cone-half-angle saved-cone
+  let saved-separation separation-radius
+  set separation-radius perception-radius + 1
+  expect-setup-error "separation-radius must be positive and no greater than perception-radius."
+  set separation-radius 0
+  expect-setup-error "separation-radius must be positive and no greater than perception-radius."
+  set separation-radius saved-separation
+  let saved-weight alignment-weight
+  set alignment-weight -1
+  expect-setup-error "Steering weights cannot be negative."
+  set alignment-weight saved-weight
+  setup
+  print "PASS: invalid Stage 2 settings are rejected explicitly."
+end
+
+to expect-setup-error [expected-message]
+  let rejected? false
+  carefully [ setup ] [
+    set rejected? true
+    if error-message != expected-message [ error (word "Unexpected setup error: " error-message) ]
+  ]
+  if not rejected? [ error (word "Expected setup rejection: " expected-message) ]
+end
+
+to make-test-flock [positions headings]
+  clear-turtles
+  create-boids length positions
+  (foreach sort boids positions headings [ [current-boid coordinates direction] ->
+    ask current-boid [
+      setxyz (item 0 coordinates) (item 1 coordinates) (item 2 coordinates)
+      set heading-vector unit-or-zero direction
+      set informed? false
+      initialize-obstacle-diagnostics
+      set desired-heading-vector heading-vector
+      set next-heading-vector heading-vector
+      set next-position boid-position
+    ]
+  ])
+end
+
+to-report staged-flocking-snapshot
+  report map [current-boid -> [
+    (list next-position next-heading-vector desired-heading-vector next-applied-directional-weight next-neighbour-count
+      next-mean-neighbour-heading next-mean-neighbour-displacement
+      next-close-neighbour-displacements next-personal-space-count next-coincident-neighbour-count
+      next-undefined-alignment? next-undefined-cohesion? next-undefined-steering?)
+  ] of current-boid] sort boids
+end
+
+to-report diagnostic-snapshot
+  report (list observed-agent-ticks total-applied-directional-weight informed-normal-agent-ticks total-personal-space-violations
+    total-separation-activations total-coincident-neighbour-observations total-isolated-agent-ticks
+    total-undefined-alignment-means total-undefined-cohesion-directions total-undefined-steering-directions)
+end

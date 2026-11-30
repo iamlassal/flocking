@@ -1,0 +1,144 @@
+; Native checks: a failed check stops with a descriptive error.
+; This suite replaces the current run, then leaves a fresh setup behind.
+
+to run-stage-1-checks
+  check-vector-arithmetic
+  check-periodic-geometry
+  check-angular-movement
+  check-staged-movement
+  check-repeatable-movement
+  setup
+  print "PASS: all stage 1 geometry and movement checks."
+end
+
+to check-vector-arithmetic
+  check-vector (vector-add [1 2 3] [4 5 6]) [5 7 9] "vector addition"
+  check-vector (vector-subtract [1 2 3] [4 5 6]) [-3 -3 -3] "vector subtraction"
+  check-vector (vector-scale [1 2 3] 2) [2 4 6] "vector scaling"
+  check-close (vector-dot [1 2 3] [4 5 6]) 32 "dot product"
+  check-vector (vector-cross [1 0 0] [0 1 0]) [0 0 1] "perpendicular third axis"
+  check-vector (mean-vector [[1 2 3] [3 4 5]]) [2 3 4] "coordinate-wise vector mean"
+  check-vector (mean-vector []) [0 0 0] "empty vector mean"
+  check-close (vector-length [3 4 0]) 5 "vector length"
+  check-vector (unit-or-zero [3 4 0]) [0.6 0.8 0] "normalization"
+  check-vector (unit-or-zero [0 0 0]) [0 0 0] "zero normalization"
+  check-vector (unit-or-zero [1.0E-12 0 0]) [0 0 0] "tiny vector normalization"
+  check-close (clamp-to-unit-range 1.00000001) 1 "upper dot-product clamp"
+  check-close (clamp-to-unit-range -1.00000001) -1 "lower dot-product clamp"
+end
+
+to check-periodic-geometry
+  clear-all
+  ; Unequal axis lengths and an off-centre origin catch accidental use of
+  ; world-width for every axis, or assumptions that the bounds are symmetric.
+  resize-world -2 2 -3 3 0 8
+  check-vector (wrap-position [2.5 3.5 8.5]) [-2.5 -3.5 -0.5] "upper world edges"
+  check-vector (wrap-position [-2.5 -3.5 -0.5]) [-2.5 -3.5 -0.5] "lower world edges"
+  check-vector (wrap-position [12.7 -17.7 26.7]) [-2.3 3.3 -0.3] "multiple wraps"
+  check-vector (periodic-displacement [2.4 3.4 8.4] [-2.4 -3.4 -0.4])
+    [0.2 0.2 0.2] "short distance across all three seams"
+  check-vector (periodic-displacement [-2.4 -3.4 -0.4] [2.4 3.4 8.4])
+    [-0.2 -0.2 -0.2] "reverse seam displacement"
+  check-close (shortest-axis-displacement 2.5 5) -2.5 "positive half-world tie"
+  check-close (shortest-axis-displacement -2.5 5) -2.5 "negative half-world tie"
+end
+
+to check-angular-movement
+  check-vector (turn-towards [0 1 0] [0 0 0] 5) [0 1 0] "undefined desired heading"
+  check-vector (turn-towards [0 1 0] [1 0 0] 0) [0 1 0] "zero turn allowance"
+  check-vector (turn-towards [0 1 0] [0 1 0] 5) [0 1 0] "already aligned"
+  check-vector (turn-towards [0 1 0] [1 0 0] 180) [1 0 0] "no overshoot"
+  check-vector (turn-towards [0 1 0] [0 -1 0] 90) [1 0 0] "deterministic opposite turn"
+  check-vector (turn-towards [0 1 0] [0 -1 0] 180) [0 -1 0] "complete opposite turn"
+  check-vector (turn-towards [0 1 0] [0 0 1] 90) [0 0 1] "vertical turn"
+
+  let directions [[1 0 0] [0 1 0] [0 0 1] [-1 0 0] [0 -1 0] [0 0 -1]
+    [1 2 3] [-3 2 -1] [1 1.0E-8 0] [-1 1.0E-8 0]]
+  foreach directions [ start-direction ->
+    foreach directions [ requested-direction ->
+      foreach [0 0.5 5 45 180 270] [ turn-limit ->
+        let result turn-towards start-direction requested-direction turn-limit
+        check-close (vector-length result) 1 "turned heading stays unit length"
+        let expected-turn min (list turn-limit (angle-between start-direction requested-direction))
+        ; acos is less precise extremely close to 0 or 180 degrees.
+        if abs ((angle-between start-direction result) - expected-turn) > 0.00001 [
+          error "Turning did not follow the permitted shortest angular path."
+        ]
+        let expected-remaining (angle-between start-direction requested-direction) - expected-turn
+        if abs ((angle-between result requested-direction) - expected-remaining) > 0.00001 [
+          error "Turning did not approach the requested heading."
+        ]
+      ]
+    ]
+  ]
+end
+
+to check-staged-movement
+  setup
+  let original-step time-step
+  let original-speed desired-speed
+  let original-turn-rate maximum-turn-rate
+  set time-step 0.5
+  set desired-speed 0.1
+  set maximum-turn-rate 5
+  let test-boid first sort boids
+  ask test-boid [
+    setxyz (max-pxcor + 0.49) (max-pycor + 0.49) (max-pzcor + 0.49)
+    set heading-vector unit-or-zero [1 1 1]
+    set desired-heading-vector [0 0 1]
+    let old-position boid-position
+    let old-heading heading-vector
+    stage-movement
+    check-vector boid-position old-position "staging preserves current position"
+    check-vector heading-vector old-heading "staging preserves current heading"
+    check-close (vector-length (periodic-displacement old-position next-position))
+      (desired-speed * time-step) "speed across a seam"
+    check-close (angle-between old-heading next-heading-vector)
+      (maximum-turn-rate * time-step) "turn rate includes timestep"
+    commit-movement
+    check-vector boid-position next-position "position committed"
+    check-vector heading-vector next-heading-vector "heading committed"
+    check-vector (list dx dy dz) heading-vector "visible orientation matches heading"
+    foreach [[0 0 1] [0 0 -1] [-1 0 0] [1 -2 -3]] [ direction ->
+      set heading-vector unit-or-zero direction
+      update-visible-orientation
+      check-vector (list dx dy dz) heading-vector "visible orientation at poles and below horizon"
+    ]
+  ]
+  set time-step original-step
+  set desired-speed original-speed
+  set maximum-turn-rate original-turn-rate
+end
+
+to check-repeatable-movement
+  setup
+  let initial-state movement-snapshot
+  repeat 10 [ go ]
+  let first-run movement-snapshot
+  if ticks != 10 [ error "go must advance exactly one tick." ]
+  if count boids != boid-count [ error "Movement changed the population." ]
+  setup
+  if movement-snapshot != initial-state [ error "Seeded setup is not repeatable." ]
+  ; Changing the random stream after setup must not change the dynamics.
+  random-seed 9876
+  repeat 10 [ go ]
+  if movement-snapshot != first-run [ error "Movement is not deterministic." ]
+end
+
+to-report movement-snapshot
+  report map [current-boid ->
+    (list [who] of current-boid [boid-position] of current-boid [heading-vector] of current-boid)
+  ] sort boids
+end
+
+to check-close [actual expected description]
+  if abs (actual - expected) > 1.0E-8 [
+    error (word description ": expected " expected ", got " actual)
+  ]
+end
+
+to check-vector [actual expected description]
+  if vector-length (vector-subtract actual expected) > 1.0E-8 [
+    error (word description ": expected " expected ", got " actual)
+  ]
+end

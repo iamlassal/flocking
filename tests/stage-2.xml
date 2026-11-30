@@ -1,0 +1,55 @@
+<?xml version='1.0' encoding='utf-8'?>
+<experiments>
+  <experiment name="stage-2-self-checks" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false" timeLimit="1">
+    <setup>run-stage-2-checks</setup>
+    <go>go</go>
+    <metrics>
+      <metric>count boids</metric>
+      <metric>ticks</metric>
+    </metrics>
+    <constants>
+      <enumeratedValueSet variable="boid-count">
+        <value value="25" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="seed">
+        <value value="100" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="time-step">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="desired-speed">
+        <value value="0.1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="maximum-turn-rate">
+        <value value="5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="lattice-spacing">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="world-side-factor">
+        <value value="10" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="position-jitter-fraction">
+        <value value="0.15" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="initial-cone-half-angle">
+        <value value="15" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="perception-radius">
+        <value value="3" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="separation-radius">
+        <value value="0.8" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="persistence-weight">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="alignment-weight">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="cohesion-weight">
+        <value value="0.5" />
+      </enumeratedValueSet>
+    </constants>
+  </experiment>
+</experiments>

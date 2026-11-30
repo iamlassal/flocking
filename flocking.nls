@@ -1,0 +1,108 @@
+; Behavioural decisions use only current positions and heading vectors.
+; Geometry helpers and the movement/commit procedures live separately.
+
+to stage-flocking-step
+  observe-neighbours
+  choose-flocking-direction
+  stage-movement
+end
+
+to observe-neighbours
+  let neighbours perceived-neighbours
+  let displacements neighbour-displacements neighbours
+  set next-neighbour-count length neighbours
+  set next-mean-neighbour-heading mean-neighbour-heading neighbours
+  set next-mean-neighbour-displacement mean-vector displacements
+  set next-close-neighbour-displacements personal-space-displacements displacements
+  set next-personal-space-count length next-close-neighbour-displacements
+  set next-coincident-neighbour-count length filter [offset -> vector-length offset < numerical-tolerance] displacements
+  set next-undefined-alignment? (next-neighbour-count > 0 and unit-or-zero next-mean-neighbour-heading = [0 0 0])
+  set next-undefined-cohesion? (next-neighbour-count > 0 and unit-or-zero next-mean-neighbour-displacement = [0 0 0])
+end
+
+to-report perceived-neighbours
+  ; Native in-radius includes the boundary and respects 3D world wrapping.
+  ; Exclude the observer itself, then sort for repeatable sums and means.
+  report sort (other boids in-radius perception-radius)
+end
+
+to-report mean-neighbour-heading [neighbours]
+  ; Keep the raw mean: its length records how much the neighbours agree.
+  ; Only normal steering normalizes this mean before applying its weight.
+  report mean-vector map [neighbour -> [heading-vector] of neighbour] neighbours
+end
+
+to-report neighbour-displacements [neighbours]
+  let current-position boid-position
+  ; Average local displacements, never absolute coordinates: two neighbours
+  ; straddling a world edge can be close together despite distant coordinates.
+  report map [neighbour -> periodic-displacement current-position [boid-position] of neighbour] neighbours
+end
+
+to-report personal-space-displacements [displacements]
+  ; Perception includes its boundary, but personal space is strictly inside.
+  report filter [offset -> vector-length offset < separation-radius] displacements
+end
+
+to choose-flocking-direction
+  set next-applied-directional-weight 0
+  ifelse next-personal-space-count > 0 [
+    ; Separation is an override, including when its contributions cancel.
+    ; A zero result reaches turn-towards, which keeps the current heading.
+    set desired-heading-vector separation-direction next-close-neighbour-displacements
+  ] [
+    set next-applied-directional-weight static-directional-weight
+    set desired-heading-vector normal-steering-direction heading-vector
+      next-mean-neighbour-heading next-mean-neighbour-displacement next-applied-directional-weight
+  ]
+  set next-undefined-steering? (desired-heading-vector = [0 0 0])
+end
+
+to-report separation-direction [close-displacements]
+  let away-vector [0 0 0]
+  foreach close-displacements [ offset ->
+    let neighbour-distance vector-length offset
+    ; Coincident boids have no meaningful direction away from each other.
+    ; Skip that contribution; observation records the coincidence separately.
+    if neighbour-distance >= numerical-tolerance [
+      let distance-weight 1 - neighbour-distance / separation-radius
+      let contribution vector-scale (unit-or-zero offset) (- distance-weight)
+      set away-vector vector-add away-vector contribution
+    ]
+  ]
+  ; Distance weights change which way to turn, not how quickly to turn.
+  report unit-or-zero away-vector
+end
+
+to-report normal-steering-direction [current-heading neighbour-mean centre-displacement directional-weight]
+  ; Normalize each behaviour before weighting it. Otherwise a large distance
+  ; to the local centre would silently give cohesion a larger weight.
+  let persistence-contribution vector-scale current-heading persistence-weight
+  let alignment-contribution vector-scale (unit-or-zero neighbour-mean) alignment-weight
+  let cohesion-contribution vector-scale (unit-or-zero centre-displacement) cohesion-weight
+  let combined-steering vector-add persistence-contribution
+    (vector-add alignment-contribution cohesion-contribution)
+  ; Add preference before normalizing the final sum, so its weight remains
+  ; comparable to the three individual behavioural weights above.
+  if directional-weight > 0 [
+    set combined-steering vector-add combined-steering (vector-scale target-direction directional-weight)
+  ]
+  report unit-or-zero combined-steering
+end
+
+to record-flocking-diagnostics
+  ; Called only during commit. Counts describe the snapshot used for this
+  ; completed movement step, not the neighbours at the new positions.
+  set observed-agent-ticks observed-agent-ticks + 1
+  set total-applied-directional-weight total-applied-directional-weight + next-applied-directional-weight
+  if informed? and next-personal-space-count = 0 and not next-obstacle-threat? [
+    set informed-normal-agent-ticks informed-normal-agent-ticks + 1
+  ]
+  set total-personal-space-violations total-personal-space-violations + next-personal-space-count
+  set total-coincident-neighbour-observations total-coincident-neighbour-observations + next-coincident-neighbour-count
+  if next-personal-space-count > 0 [ set total-separation-activations total-separation-activations + 1 ]
+  if next-neighbour-count = 0 [ set total-isolated-agent-ticks total-isolated-agent-ticks + 1 ]
+  if next-undefined-alignment? [ set total-undefined-alignment-means total-undefined-alignment-means + 1 ]
+  if next-undefined-cohesion? [ set total-undefined-cohesion-directions total-undefined-cohesion-directions + 1 ]
+  if next-undefined-steering? [ set total-undefined-steering-directions total-undefined-steering-directions + 1 ]
+end

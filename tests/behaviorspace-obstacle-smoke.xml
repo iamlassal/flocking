@@ -1,0 +1,156 @@
+<?xml version='1.0' encoding='utf-8'?>
+<experiments>
+  <experiment name="stage-4-behaviorspace-smoke" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false">
+    <setup>setup</setup>
+    <go>go assert-no-obstacle-penetration if count boids != boid-count [ error "Pilot population changed." ]</go>
+    <metrics>
+      <metric>count boids</metric>
+      <metric>ticks</metric>
+      <metric>run-strategy</metric>
+      <metric>informed-count</metric>
+      <metric>actual-informed-proportion</metric>
+      <metric>initial-reference-direction</metric>
+      <metric>target-direction</metric>
+      <metric>realized-world-side</metric>
+      <metric>realized-world-density</metric>
+      <metric>actual-initial-radius</metric>
+      <metric>polarization</metric>
+      <metric>directional-error-defined?</metric>
+      <metric>directional-error</metric>
+      <metric>connectivity</metric>
+      <metric>minimum-connectivity-observed</metric>
+      <metric>consecutive-success-ticks</metric>
+      <metric>run-outcome</metric>
+      <metric>acquisition-tick-for-export</metric>
+      <metric>fragmentation-events</metric>
+      <metric>fragmented-ticks</metric>
+      <metric>total-applied-directional-weight</metric>
+      <metric>mean-applied-directional-weight</metric>
+      <metric>informed-normal-agent-ticks</metric>
+      <metric>observed-agent-ticks</metric>
+      <metric>total-separation-activations</metric>
+      <metric>total-personal-space-violations</metric>
+      <metric>total-isolated-agent-ticks</metric>
+      <metric>total-coincident-neighbour-observations</metric>
+      <metric>total-undefined-alignment-means</metric>
+      <metric>total-undefined-cohesion-directions</metric>
+      <metric>total-undefined-steering-directions</metric>
+      <metric>run-requested-informed-proportion</metric>
+      <metric>collective-mean-heading</metric>
+      <metric>nominal-flock-density</metric>
+      <metric>nominal-flock-radius</metric>
+      <metric>nominal-world-density</metric>
+      <metric>initial-enclosing-density</metric>
+      <metric>instantaneous-success?</metric>
+      <metric>run-environment</metric>
+      <metric>obstacle-layout</metric>
+      <metric>total-obstacle-threats</metric>
+      <metric>unique-threatened-boids</metric>
+      <metric>fraction-ever-threatened</metric>
+      <metric>obstacle-threat-rate</metric>
+      <metric>total-no-safe-directions</metric>
+      <metric>total-collision-truncations</metric>
+      <metric>collision-truncation-rate</metric>
+      <metric>avoidance-turn-reversals</metric>
+      <metric>total-realized-distance</metric>
+      <metric>total-truncated-distance</metric>
+    </metrics>
+    <constants>
+      <enumeratedValueSet variable="boid-count">
+        <value value="8" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="seed">
+        <value value="101" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="time-step">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="desired-speed">
+        <value value="0.1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="maximum-turn-rate">
+        <value value="5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="lattice-spacing">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="world-side-factor">
+        <value value="10" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="position-jitter-fraction">
+        <value value="0.15" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="initial-cone-half-angle">
+        <value value="15" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="perception-radius">
+        <value value="3" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="separation-radius">
+        <value value="0.8" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="persistence-weight">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="alignment-weight">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="cohesion-weight">
+        <value value="0.5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="strategy">
+        <value value="&quot;baseline&quot;" />
+        <value value="&quot;static&quot;" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="requested-informed-proportion">
+        <value value="0.1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="base-influence-weight">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="angle-tolerance">
+        <value value="10" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="minimum-polarization">
+        <value value="0.95" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="minimum-connectivity-required">
+        <value value="0.95" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="hold-duration">
+        <value value="50" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="deadline">
+        <value value="3" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="environment">
+        <value value="&quot;E0&quot;" />
+        <value value="&quot;E1&quot;" />
+        <value value="&quot;E2&quot;" />
+        <value value="&quot;E3&quot;" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="obstacle-radius-factor">
+        <value value="0.5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="obstacle-distance-factor">
+        <value value="3" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="lookahead-distance">
+        <value value="3" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="safety-margin">
+        <value value="0.5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="angular-ring-spacing">
+        <value value="5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="azimuth-arc-spacing">
+        <value value="5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="contact-clearance">
+        <value value="1.0E-8" />
+      </enumeratedValueSet>
+    </constants>
+    <exitCondition>run-outcome != "running"</exitCondition>
+  </experiment>
+</experiments>

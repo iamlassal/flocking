@@ -1,0 +1,143 @@
+; A vector is a list [x y z]. For a position these are coordinates; for a
+; direction they describe how much to move along each of the three axes.
+; A unit vector has length 1, so it describes direction without adding speed.
+
+to-report numerical-tolerance
+  ; Lengths smaller than this are treated as zero, avoiding division by zero.
+  report 1.0E-10
+end
+
+to-report vector-add [first-vector second-vector]
+  report (map [[first-part second-part] -> first-part + second-part]
+    first-vector second-vector)
+end
+
+to-report vector-subtract [first-vector second-vector]
+  report (map [[first-part second-part] -> first-part - second-part]
+    first-vector second-vector)
+end
+
+to-report vector-scale [direction multiplier]
+  report map [component -> component * multiplier] direction
+end
+
+to-report vector-dot [first-vector second-vector]
+  ; For unit vectors: 1 means same direction, 0 means a right angle,
+  ; and -1 means opposite directions.
+  report sum (map [[first-part second-part] -> first-part * second-part]
+    first-vector second-vector)
+end
+
+to-report vector-cross [first-vector second-vector]
+  ; The cross product points perpendicular to both input directions.
+  ; Two perpendicular unit inputs therefore give a third unit axis.
+  report (list
+    ((item 1 first-vector) * (item 2 second-vector) - (item 2 first-vector) * (item 1 second-vector))
+    ((item 2 first-vector) * (item 0 second-vector) - (item 0 first-vector) * (item 2 second-vector))
+    ((item 0 first-vector) * (item 1 second-vector) - (item 1 first-vector) * (item 0 second-vector)))
+end
+
+to-report vector-length [direction]
+  report sqrt (vector-dot direction direction)
+end
+
+to-report mean-vector [vectors]
+  if empty? vectors [ report [0 0 0] ]
+  ; Average each coordinate separately. Callers supply a stable list order.
+  report (list
+    (mean map [direction -> item 0 direction] vectors)
+    (mean map [direction -> item 1 direction] vectors)
+    (mean map [direction -> item 2 direction] vectors))
+end
+
+to-report unit-or-zero [direction]
+  let direction-length vector-length direction
+  if direction-length < numerical-tolerance [ report [0 0 0] ]
+  report vector-scale direction (1 / direction-length)
+end
+
+to-report clamp-to-unit-range [value]
+  ; Rounding can put a dot product just outside the legal range of acos.
+  report max (list -1 (min (list 1 value)))
+end
+
+to-report angle-between [first-direction second-direction]
+  let first-unit unit-or-zero first-direction
+  let second-unit unit-or-zero second-direction
+  if first-unit = [0 0 0] or second-unit = [0 0 0] [
+    error "An angle needs two nonzero directions."
+  ]
+  report acos (clamp-to-unit-range (vector-dot first-unit second-unit))
+end
+
+to-report perpendicular-direction [direction]
+  ; Start with the coordinate axis least aligned with this unit direction.
+  ; Remove its part along the direction, leaving a perpendicular direction.
+  ; Strict comparisons give x, then y, then z priority when there is a tie.
+  let unit-direction unit-or-zero direction
+  if unit-direction = [0 0 0] [ error "A perpendicular needs a nonzero direction." ]
+  let reference-axis [1 0 0]
+  let smallest-component abs (item 0 unit-direction)
+  if abs (item 1 unit-direction) < smallest-component [
+    set reference-axis [0 1 0]
+    set smallest-component abs (item 1 unit-direction)
+  ]
+  if abs (item 2 unit-direction) < smallest-component [
+    set reference-axis [0 0 1]
+  ]
+  let part-along-direction vector-scale unit-direction
+    (vector-dot reference-axis unit-direction)
+  report unit-or-zero (vector-subtract reference-axis part-along-direction)
+end
+
+to-report turn-towards [current-direction desired-direction maximum-turn]
+  ; All angles are in degrees, including the inputs to sin, cos and acos.
+  if maximum-turn < 0 [ error "The maximum turn cannot be negative." ]
+  let current-unit unit-or-zero current-direction
+  let desired-unit unit-or-zero desired-direction
+  if current-unit = [0 0 0] [ error "The current heading must be nonzero." ]
+  if desired-unit = [0 0 0] or maximum-turn = 0 [ report current-unit ]
+
+  let remaining-angle angle-between current-unit desired-unit
+  if remaining-angle <= maximum-turn [ report desired-unit ]
+
+  ; The sideways part of the desired direction tells us which way to turn.
+  ; Opposite headings have no unique sideways direction, so choose one
+  ; deterministically. No random choice is needed during movement.
+  let forward-part vector-scale current-unit (vector-dot current-unit desired-unit)
+  let sideways-direction unit-or-zero (vector-subtract desired-unit forward-part)
+  if sideways-direction = [0 0 0] [
+    set sideways-direction perpendicular-direction current-unit
+  ]
+  report unit-or-zero (vector-add
+    (vector-scale current-unit (cos maximum-turn))
+    (vector-scale sideways-direction (sin maximum-turn)))
+end
+
+to-report wrap-coordinate [coordinate lower-bound axis-length]
+  ; The upper bound is excluded: crossing it returns to the lower bound.
+  report lower-bound + ((coordinate - lower-bound) mod axis-length)
+end
+
+to-report wrap-position [coordinates]
+  ; Patch coordinates mark centres. The world edge is half a patch farther
+  ; out: patches -16 through 16 occupy [-16.5, 16.5), a length of 33.
+  report (list
+    (wrap-coordinate (item 0 coordinates) (min-pxcor - 0.5) world-width)
+    (wrap-coordinate (item 1 coordinates) (min-pycor - 0.5) world-height)
+    (wrap-coordinate (item 2 coordinates) (min-pzcor - 0.5) world-depth))
+end
+
+to-report shortest-axis-displacement [difference axis-length]
+  ; Choose the nearest periodic copy. At exactly half the world length,
+  ; choose the negative direction, consistently for every axis.
+  report ((difference + axis-length / 2) mod axis-length) - axis-length / 2
+end
+
+to-report periodic-displacement [from-position to-position]
+  let difference vector-subtract to-position from-position
+  report (list
+    (shortest-axis-displacement (item 0 difference) world-width)
+    (shortest-axis-displacement (item 1 difference) world-height)
+    (shortest-axis-displacement (item 2 difference) world-depth))
+end

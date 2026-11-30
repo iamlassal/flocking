@@ -1,0 +1,93 @@
+; Pure geometry: directions are unit vectors and returned contacts are travel
+; distances, not fractions of a step. false means no contact on the segment.
+
+to-report angular-ring-directions [ring-spacing azimuth-spacing]
+  ; Local +z is forward. Ring circumference shrinks by sin(angle) near the
+  ; poles, so use fewer azimuth samples there for roughly equal arc spacing.
+  let directions [[0 0 1]]
+  let ring-angle ring-spacing
+  while [ring-angle < 180] [
+    let sample-count max (list 1 (ceiling (360 * sin ring-angle / azimuth-spacing)))
+    foreach (range sample-count) [ sample-index ->
+      let azimuth 360 * sample-index / sample-count
+      set directions lput (list
+        (sin ring-angle * cos azimuth)
+        (sin ring-angle * sin azimuth)
+        (cos ring-angle)) directions
+    ]
+    set ring-angle ring-angle + ring-spacing
+  ]
+  report lput [0 0 -1] directions  ; Include the exact antipode once.
+end
+
+to-report local-direction-in-world [local-direction forward-axis first-side-axis second-side-axis]
+  ; The three local components are distances along these perpendicular axes.
+  report unit-or-zero (vector-add
+    (vector-scale forward-axis (item 2 local-direction))
+    (vector-add (vector-scale first-side-axis (item 0 local-direction))
+      (vector-scale second-side-axis (item 1 local-direction))))
+end
+
+to-report segment-sphere-contact [start direction segment-length centre radius]
+  if segment-length <= 0 [ report false ]
+  let from-centre vector-subtract start centre
+  let centre-distance vector-length from-centre
+  let outward-component vector-dot from-centre direction
+  if centre-distance <= radius [
+    ; Inside a safety shell, permit motion whose distance from the centre
+    ; never decreases. This also permits outward/tangent motion at contact.
+    ; Moving initially deeper into the sphere is blocked immediately.
+    if outward-component >= 0 [ report false ]
+    report 0
+  ]
+
+  let distance-along-ray (- outward-component)
+  if distance-along-ray < 0 [ report false ]  ; This image is behind us.
+  ; Find the closest point on the infinite forward line. Working with its
+  ; actual offset avoids subtracting two large, nearly equal squared lengths.
+  let closest-offset vector-add from-centre (vector-scale direction distance-along-ray)
+  let remaining-radius-squared radius ^ 2 - vector-dot closest-offset closest-offset
+  if remaining-radius-squared < (- numerical-tolerance * radius) [ report false ]
+  ; Pythagoras gives the distance from the closest point back to first touch.
+  ; Round tiny negative values to zero: tangency counts as contact.
+  let entry-distance distance-along-ray - sqrt (max (list 0 remaining-radius-squared))
+  if entry-distance > segment-length [ report false ]
+  report max (list 0 entry-distance)
+end
+
+to-report periodic-sphere-centres [lower-corner upper-corner centre radius]
+  ; An image centre can affect this box only if it lies within one radius
+  ; of the box along every axis. Enumerate ALL such integer world offsets,
+  ; including more than one copy on an axis when a segment crosses seams.
+  let axis-lengths (list world-width world-height world-depth)
+  let first-copies (map [[lower centre-part axis-length] ->
+    ceiling ((lower - radius - numerical-tolerance - centre-part) / axis-length)
+  ] lower-corner centre axis-lengths)
+  let last-copies (map [[upper centre-part axis-length] ->
+    floor ((upper + radius + numerical-tolerance - centre-part) / axis-length)
+  ] upper-corner centre axis-lengths)
+  let images []
+  foreach (range (item 0 first-copies) (1 + item 0 last-copies)) [ copy-x ->
+    foreach (range (item 1 first-copies) (1 + item 1 last-copies)) [ copy-y ->
+      foreach (range (item 2 first-copies) (1 + item 2 last-copies)) [ copy-z ->
+        let shift (list (copy-x * world-width) (copy-y * world-height) (copy-z * world-depth))
+        set images lput (vector-add centre shift) images
+      ]
+    ]
+  ]
+  report images
+end
+
+to-report first-sphere-contact [start direction segment-length spheres]
+  let nearest-contact false
+  foreach spheres [ sphere ->
+    let contact segment-sphere-contact start direction segment-length (item 0 sphere) (item 1 sphere)
+    if contact != false [
+      ifelse nearest-contact = false
+        [ set nearest-contact contact ]
+        [ set nearest-contact min (list nearest-contact contact) ]
+    ]
+    if nearest-contact = 0 [ report 0 ]
+  ]
+  report nearest-contact
+end

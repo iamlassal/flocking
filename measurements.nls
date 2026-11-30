@@ -1,0 +1,59 @@
+; Measurements observe the committed population. They never steer boids.
+
+to measure-collective-state
+  measure-heading-agreement
+  measure-directional-error
+  set largest-connected-component-size largest-neighbour-component-size
+  set connectivity 0
+  if any? boids [ set connectivity largest-connected-component-size / count boids ]
+end
+
+to measure-heading-agreement
+  let headings map [current-boid -> [heading-vector] of current-boid] sort boids
+  set collective-mean-heading mean-vector headings
+  ; Averaging unit headings preserves agreement in the mean's length:
+  ; 1 means complete agreement; opposing headings can cancel to zero.
+  set polarization vector-length collective-mean-heading
+end
+
+to measure-directional-error
+  set directional-error-defined? (unit-or-zero collective-mean-heading != [0 0 0])
+  set directional-error false
+  if directional-error-defined? [
+    ; The shared angle helper normalizes and clamps its dot product before
+    ; taking acos. Never invent an angle when the population mean cancels.
+    set directional-error angle-between collective-mean-heading target-direction
+  ]
+end
+
+to-report largest-neighbour-component-size
+  ; A connected component includes boids reachable through neighbour chains,
+  ; even when its endpoints cannot perceive one another directly.
+  let unvisited sort boids
+  let largest-size 0
+  while [not empty? unvisited] [
+    let pending (list first unvisited)
+    set unvisited but-first unvisited
+    let component-size 0
+    while [not empty? pending] [
+      let current-boid first pending
+      set pending but-first pending
+      set component-size component-size + 1
+      foreach [perceived-neighbours] of current-boid [ neighbour ->
+        if member? neighbour unvisited [
+          ; Remove on discovery, so multiple paths cannot queue it twice.
+          set unvisited remove neighbour unvisited
+          set pending lput neighbour pending
+        ]
+      ]
+    ]
+    set largest-size max (list largest-size component-size)
+  ]
+  report largest-size
+end
+
+to-report directional-error-display
+  ; Globals are numeric zero before the first setup, including this flag.
+  if directional-error-defined? != true [ report "undefined" ]
+  report precision directional-error 2
+end

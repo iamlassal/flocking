@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<experiments>
+  <experiment name="stage-1-self-checks" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false" timeLimit="1">
+    <setup>set strategy "baseline" run-stage-1-checks</setup>
+    <go>go</go>
+    <metrics>
+      <metric>count boids</metric>
+      <metric>ticks</metric>
+    </metrics>
+    <constants>
+      <enumeratedValueSet variable="boid-count"><value value="10"/></enumeratedValueSet>
+      <enumeratedValueSet variable="seed"><value value="100"/></enumeratedValueSet>
+      <enumeratedValueSet variable="time-step"><value value="0.5"/></enumeratedValueSet>
+      <enumeratedValueSet variable="desired-speed"><value value="0.1"/></enumeratedValueSet>
+      <enumeratedValueSet variable="maximum-turn-rate"><value value="5"/></enumeratedValueSet>
+    </constants>
+  </experiment>
+</experiments>

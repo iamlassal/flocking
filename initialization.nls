@@ -1,0 +1,159 @@
+; Setup-only calculations and random sampling live here. Movement does not
+; draw random numbers, so repeating a setup seed repeats the trajectory.
+
+to validate-initialization-settings
+  if lattice-spacing <= 0 [ error "lattice-spacing must be positive." ]
+  if world-side-factor <= 0 [ error "world-side-factor must be positive." ]
+  if position-jitter-fraction < 0 [ error "position-jitter-fraction cannot be negative." ]
+  if perception-radius <= 0 [ error "perception-radius must be positive." ]
+  if initial-cone-half-angle < 0 or initial-cone-half-angle > 180 [
+    error "initial-cone-half-angle must be between 0 and 180 degrees."
+  ]
+end
+
+to size-world-for-population
+  ; A lattice cell has volume spacing cubed and contains one boid.
+  set nominal-flock-density 1 / (lattice-spacing ^ 3)
+  ; Solve 'sphere volume times density = population' for its radius.
+  set nominal-flock-radius (3 * boid-count / (4 * pi * nominal-flock-density)) ^ (1 / 3)
+  let requested-side world-side-factor * nominal-flock-radius
+  set nominal-world-density boid-count / (requested-side ^ 3)
+
+  ; An odd number of patches keeps the origin at the cube's centre.
+  ; Round up, never down, to the next supported odd side length.
+  let outer-patch-coordinate max (list 0 (ceiling ((requested-side - 1) / 2)))
+  resize-world (- outer-patch-coordinate) outer-patch-coordinate
+    (- outer-patch-coordinate) outer-patch-coordinate
+    (- outer-patch-coordinate) outer-patch-coordinate
+  set realized-world-side world-width
+  set realized-world-density boid-count / (world-width * world-height * world-depth)
+end
+
+to initialize-flock
+  let lattice-sites spherical-lattice-sites boid-count
+  ; Cutting a partially filled outer shell can shift the average position.
+  ; Translate all selected sites together to centre that average at zero.
+  let lattice-centre mean-vector lattice-sites
+  set lattice-sites map [site -> vector-scale (vector-subtract site lattice-centre) lattice-spacing] lattice-sites
+  let largest-site-radius max map [site -> vector-length site] lattice-sites
+  let maximum-jitter position-jitter-fraction * lattice-spacing
+  set initial-envelope-radius largest-site-radius + maximum-jitter
+  validate-initial-flock-fit
+
+  create-boids boid-count
+  (foreach sort boids lattice-sites [ [current-boid site] ->
+    ask current-boid [
+      set color blue
+      set initial-lattice-position site
+      let initial-position vector-add site (sample-position-jitter maximum-jitter)
+      setxyz (item 0 initial-position) (item 1 initial-position) (item 2 initial-position)
+      set next-position boid-position
+    ]
+  ])
+  set actual-initial-radius max map [current-boid -> vector-length [boid-position] of current-boid] sort boids
+  ; This enclosing-sphere density is descriptive, not the lattice density.
+  ; A single unjittered boid has radius zero, so its value is undefined.
+  set initial-enclosing-density false
+  if actual-initial-radius > 0 [
+    set initial-enclosing-density boid-count / ((4 / 3) * pi * actual-initial-radius ^ 3)
+  ]
+end
+
+to-report spherical-lattice-sites [population]
+  ; Grow an integer-radius ball until it holds enough integer grid sites.
+  ; Every omitted site is farther away, so sorting gives the nearest N sites.
+  let integer-radius 0
+  let candidates []
+  while [length candidates < population] [
+    set candidates []
+    let coordinates (range (- integer-radius) (integer-radius + 1))
+    foreach coordinates [ site-x ->
+      foreach coordinates [ site-y ->
+        foreach coordinates [ site-z ->
+          let site (list site-x site-y site-z)
+          if vector-dot site site <= integer-radius ^ 2 [
+            set candidates lput site candidates
+          ]
+        ]
+      ]
+    ]
+    set integer-radius integer-radius + 1
+  ]
+  set candidates sort-by [[first-site second-site] -> lattice-site-before? first-site second-site] candidates
+  report sublist candidates 0 population
+end
+
+to-report lattice-site-before? [first-site second-site]
+  ; Squared distances rank sites just like distances, without square roots.
+  let first-distance-squared vector-dot first-site first-site
+  let second-distance-squared vector-dot second-site second-site
+  if first-distance-squared != second-distance-squared [
+    report first-distance-squared < second-distance-squared
+  ]
+  ; Equal-distance sites are ordered by x, then y, then z.
+  if item 0 first-site != item 0 second-site [ report item 0 first-site < item 0 second-site ]
+  if item 1 first-site != item 1 second-site [ report item 1 first-site < item 1 second-site ]
+  report item 2 first-site < item 2 second-site
+end
+
+to-report sample-position-jitter [maximum-displacement]
+  if maximum-displacement = 0 [ report [0 0 0] ]
+  ; Uniformly sample a cube, retrying points outside its inscribed ball.
+  ; Accepted points are uniform throughout the ball, so the bound applies
+  ; to total 3D displacement, not separately to each coordinate.
+  let offset (list 1 1 1)
+  while [vector-length offset > 1] [
+    set offset (list (random-float 2 - 1) (random-float 2 - 1) (random-float 2 - 1))
+  ]
+  report vector-scale offset maximum-displacement
+end
+
+to validate-initial-flock-fit
+  if perception-radius >= realized-world-side / 2 [
+    error "Infeasible setup: perception-radius must be less than half the realized world side."
+  ]
+  if 2 * initial-envelope-radius + perception-radius >= realized-world-side [
+    error "Infeasible setup: the initial flock could perceive a periodic copy. Increase world-side-factor or reduce perception-radius/jitter."
+  ]
+end
+
+to initialize-headings
+  set initial-reference-direction sample-sphere-direction
+  foreach sort boids [ current-boid ->
+    ask current-boid [
+      set heading-vector sample-cone-direction initial-reference-direction initial-cone-half-angle
+      set desired-heading-vector heading-vector
+      set next-heading-vector heading-vector
+      update-visible-orientation
+    ]
+  ]
+end
+
+to-report sample-sphere-direction
+  ; Equal-height bands of a unit sphere have equal surface area. Sampling
+  ; height uniformly (rather than pitch) avoids crowding the poles.
+  let vertical-component random-float 2 - 1
+  let azimuth random-float 360
+  let horizontal-length sqrt (max (list 0 (1 - vertical-component ^ 2)))
+  report (list
+    (horizontal-length * cos azimuth)
+    (horizontal-length * sin azimuth)
+    vertical-component)
+end
+
+to-report sample-cone-direction [reference-direction half-angle]
+  ; The same equal-area rule applies to a cap around any reference axis:
+  ; sample cosine of the angle uniformly, not the angle itself.
+  let smallest-forward-component cos half-angle
+  let forward-component smallest-forward-component + random-float (1 - smallest-forward-component)
+  let azimuth random-float 360
+  let first-side-axis perpendicular-direction reference-direction
+  let second-side-axis vector-cross reference-direction first-side-axis
+  let sideways-length sqrt (max (list 0 (1 - forward-component ^ 2)))
+  let sideways-direction vector-add
+    (vector-scale first-side-axis (cos azimuth))
+    (vector-scale second-side-axis (sin azimuth))
+  report unit-or-zero (vector-add
+    (vector-scale reference-direction forward-component)
+    (vector-scale sideways-direction sideways-length))
+end
