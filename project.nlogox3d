@@ -4,6 +4,7 @@
   "geometry.nls"
   "initialization.nls"
   "flocking.nls"
+  "recovery.nls"
   "influence.nls"
   "measurements.nls"
   "run-control.nls"
@@ -11,6 +12,7 @@
   "obstacle-geometry.nls"
   "avoidance.nls"
   "tests/stage-4-checks.nls"
+  "tests/stage-5-checks.nls"
   "tests/self-checks.nls"
   "tests/stage-2-checks.nls"
   "tests/stage-3-checks.nls"
@@ -81,6 +83,7 @@ globals [
   total-personal-space-violations
   total-separation-activations
   total-coincident-neighbour-observations
+  total-reconnections
   total-isolated-agent-ticks
   total-undefined-alignment-means
   total-undefined-cohesion-directions
@@ -88,6 +91,16 @@ globals [
 ]
 
 boids-own [
+  remembered-centre
+  remembered-velocity
+  memory-tick
+  memory-valid?
+  next-remembered-centre
+  next-remembered-velocity
+  next-memory-tick
+  next-memory-valid?
+  isolation-ticks          ; Consecutive isolated observations, counted at commit.
+
   ever-threatened?         ; Committed encounter history, for diagnostics only.
   previous-avoidance-turn ; Diagnostics only; never used for steering.
   next-obstacle-threat?
@@ -129,11 +142,13 @@ to setup
   initialize-informed-boids
   initialize-obstacles
   if any? obstacles [ prepare-avoidance-directions ]
+  reset-ticks
+  foreach sort boids [ current-boid -> ask current-boid [ initialize-neighbour-memory ] ]
   ; Populate observations without moving or counting a completed step.
   foreach sort boids [ current-boid ->
     ask current-boid [ initialize-obstacle-diagnostics observe-neighbours choose-flocking-direction ]
   ]
-  reset-ticks
+  foreach sort boids [ current-boid -> ask current-boid [ commit-neighbour-memory ] ]
   measure-collective-state
   initialize-run-status
 end
@@ -188,6 +203,7 @@ to stage-movement
 end
 
 to commit-movement
+  commit-neighbour-memory
   set heading-vector next-heading-vector
   setxyz (item 0 next-position) (item 1 next-position) (item 2 next-position)
   update-visible-orientation
@@ -269,11 +285,11 @@ end]]></code>
     <monitor x="800" precision="3" y="525" height="60" fontSize="11" width="195" display="no-safe fallbacks">total-no-safe-directions</monitor>
     <monitor x="1000" precision="3" y="525" height="60" fontSize="11" width="195" display="avoidance turn reversals">avoidance-turn-reversals</monitor>
   </widgets>
-  <info><![CDATA[Stage 4: spherical obstacles and deterministic avoidance
+  <info><![CDATA[Stage 5: predictive spatial recovery
 
 Choose baseline/static and E0-E3, then setup. step/run advances synchronous ticks.
 Orange boids are informed; blue are uninformed; gray spheres are physical obstacles.
-E0 preserves Stage 3. Existing flocking and influence defaults are unchanged.
+Existing flocking, influence and obstacle defaults are unchanged.
 
 Obstacle layouts use radius 0.5 * nominal flock radius and centre distance 3 *
 nominal flock radius. E3 places spheres along reference, 45-degree intermediate,
@@ -290,8 +306,16 @@ Metrics are recorded once per completed run. Configure explicit seeds (one
 repetition), populations, proportions, weights and environments in the experiment.
 See README.md for headless commands, short pilot observations and conventions.
 
-Run run-self-checks with default parameters for all four stages.
-Spatial recovery and adaptive influence are not implemented.]]></info>
+Every strategy remembers the last observed local centre, raw mean velocity and
+observation tick. Isolated boids predict that centre and steer towards it using
+periodic geometry. Recovery overrides preference; separation and obstacle
+avoidance retain priority. Rediscovered neighbours refresh memory. Keep the
+fixed timestep unchanged during a run. Predictions may become stale; desired
+velocity only approximates motion when obstacles truncate movement.
+
+Run run-self-checks with default parameters for all five stages.
+See VERIFICATION.md for expectations, executed results and reproduction commands.
+Adaptive influence (Stage 6) is not implemented.]]></info>
   <turtleShapes>
     <shape name="default" rotatable="true" editableColorIndex="0">
       <polygon color="-1920102913" filled="true" marked="true">
@@ -1159,6 +1183,7 @@ Spatial recovery and adaptive influence are not implemented.]]></info>
         <metric>total-separation-activations</metric>
         <metric>total-personal-space-violations</metric>
         <metric>total-isolated-agent-ticks</metric>
+        <metric>total-reconnections</metric>
         <metric>total-coincident-neighbour-observations</metric>
         <metric>total-undefined-alignment-means</metric>
         <metric>total-undefined-cohesion-directions</metric>

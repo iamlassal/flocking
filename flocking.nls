@@ -18,6 +18,7 @@ to observe-neighbours
   set next-coincident-neighbour-count length filter [offset -> vector-length offset < numerical-tolerance] displacements
   set next-undefined-alignment? (next-neighbour-count > 0 and unit-or-zero next-mean-neighbour-heading = [0 0 0])
   set next-undefined-cohesion? (next-neighbour-count > 0 and unit-or-zero next-mean-neighbour-displacement = [0 0 0])
+  stage-neighbour-memory
 end
 
 to-report perceived-neighbours
@@ -51,9 +52,14 @@ to choose-flocking-direction
     ; A zero result reaches turn-towards, which keeps the current heading.
     set desired-heading-vector separation-direction next-close-neighbour-displacements
   ] [
-    set next-applied-directional-weight static-directional-weight
-    set desired-heading-vector normal-steering-direction heading-vector
-      next-mean-neighbour-heading next-mean-neighbour-displacement next-applied-directional-weight
+    ifelse next-neighbour-count = 0 and memory-valid? [
+      ; Recovery is shared by all strategies and has no persistence or weight.
+      set desired-heading-vector unit-or-zero (periodic-displacement boid-position predicted-neighbour-centre)
+    ] [
+      set next-applied-directional-weight static-directional-weight
+      set desired-heading-vector normal-steering-direction heading-vector
+        next-mean-neighbour-heading next-mean-neighbour-displacement next-applied-directional-weight
+    ]
   ]
   set next-undefined-steering? (desired-heading-vector = [0 0 0])
 end
@@ -95,13 +101,20 @@ to record-flocking-diagnostics
   ; completed movement step, not the neighbours at the new positions.
   set observed-agent-ticks observed-agent-ticks + 1
   set total-applied-directional-weight total-applied-directional-weight + next-applied-directional-weight
-  if informed? and next-personal-space-count = 0 and not next-obstacle-threat? [
+  if informed? and next-personal-space-count = 0 and not next-obstacle-threat?
+    and not (next-neighbour-count = 0 and memory-valid?) [
     set informed-normal-agent-ticks informed-normal-agent-ticks + 1
   ]
   set total-personal-space-violations total-personal-space-violations + next-personal-space-count
   set total-coincident-neighbour-observations total-coincident-neighbour-observations + next-coincident-neighbour-count
   if next-personal-space-count > 0 [ set total-separation-activations total-separation-activations + 1 ]
-  if next-neighbour-count = 0 [ set total-isolated-agent-ticks total-isolated-agent-ticks + 1 ]
+  ifelse next-neighbour-count = 0 [
+    set total-isolated-agent-ticks total-isolated-agent-ticks + 1
+    set isolation-ticks isolation-ticks + 1
+  ] [
+    if isolation-ticks > 0 [ set total-reconnections total-reconnections + 1 ]
+    set isolation-ticks 0
+  ]
   if next-undefined-alignment? [ set total-undefined-alignment-means total-undefined-alignment-means + 1 ]
   if next-undefined-cohesion? [ set total-undefined-cohesion-directions total-undefined-cohesion-directions + 1 ]
   if next-undefined-steering? [ set total-undefined-steering-directions total-undefined-steering-directions + 1 ]

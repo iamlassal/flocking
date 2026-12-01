@@ -1,0 +1,322 @@
+globals [stage-5-checks-completed?]
+
+; Analytical expectations were recorded in VERIFICATION.md before implementation.
+; All fixtures use the existing native assertion procedures and restore settings.
+to run-self-checks
+  let saved-environment environment
+  set environment "E0"
+  run-stage-4-checks
+  check-recovery-without-memory
+  check-neighbour-memory
+  check-recovery-prediction
+  check-periodic-recovery
+  check-recovery-reconnection
+  check-undefined-recovery
+  check-recovery-obstacle-priority
+  check-synchronous-recovery
+  set environment saved-environment
+  setup
+  set stage-4-checks-completed? true
+  set stage-5-checks-completed? true
+  print "PASS: all stage 1 through stage 5 checks."
+end
+
+to check-recovery-without-memory
+  let saved-strategy strategy
+  foreach ["baseline" "static"] [ treatment ->
+    set strategy treatment
+    setup
+    make-test-flock [[0 0 0]] [[1 0 0]]
+    set target-direction [0 1 0]
+    ask boid 0 [ set informed? (treatment = "static") ]
+    go
+    ask boid 0 [
+      if memory-valid? or next-memory-valid? [ error "S5-01: isolation invented memory." ]
+      let expected-direction [1 0 0]
+      if treatment = "static" [ set expected-direction (list (1 / sqrt 2) (1 / sqrt 2) 0) ]
+      check-vector desired-heading-vector expected-direction "S5-01 no-memory ordinary steering"
+      let expected-heading [1 0 0]
+      if treatment = "static" [ set expected-heading (list (cos 5) (sin 5) 0) ]
+      check-vector heading-vector expected-heading "S5-01 ordinary angular integration"
+      check-close isolation-ticks 1 "S5-01 isolation duration"
+    ]
+    check-close total-reconnections 0 "S5-01 no spurious reconnection"
+  ]
+  set strategy saved-strategy
+  setup
+  print "PASS S5-01: invalid memory retained; baseline +x, static 45-degree desired / 5-degree actual heading."
+end
+
+to check-neighbour-memory
+  let saved-population boid-count
+  let saved-jitter position-jitter-fraction
+  set boid-count 2
+  set position-jitter-fraction 0
+  setup
+  ask boid 0 [
+    if not memory-valid? [ error "S5-02: setup did not populate the first snapshot." ]
+    check-vector remembered-centre [-0.5 0 0] "S5-02 setup centre"
+    check-close memory-tick 0 "S5-02 setup observation tick"
+  ]
+  check-close observed-agent-ticks 0 "S5-02 setup is not a completed step"
+  set boid-count 1
+  setup
+  if [memory-valid?] of boid 0 [ error "S5-02: solitary setup invented memory." ]
+  set boid-count saved-population
+  set position-jitter-fraction saved-jitter
+
+  let saved-speed desired-speed
+  let saved-step time-step
+  set desired-speed 2
+  set time-step 0.5
+  setup
+  make-test-flock [[0 0 0] [2 0 0] [0 2 0]] [[0 0 1] [1 0 0] [0 1 0]]
+  tick-advance 4
+  ask boid 0 [
+    stage-flocking-step
+    if memory-valid? or not next-memory-valid? [ error "S5-02: memory validity was not staged." ]
+    check-vector remembered-centre [0 0 0] "S5-02 committed centre unchanged"
+    check-vector remembered-velocity [0 0 0] "S5-02 committed velocity unchanged"
+    check-close memory-tick 0 "S5-02 committed tick unchanged"
+    check-vector next-remembered-centre [1 1 0] "S5-02 mean local centre"
+    check-vector next-remembered-velocity [1 1 0] "S5-02 unnormalized mean times speed"
+    check-close next-memory-tick 4 "S5-02 staged observation tick"
+    commit-neighbour-memory
+  ]
+  tick-advance 2
+  ask boid 1 [ setxyz 0.4 0 0 set heading-vector [-1 0 0] ]
+  ask boid 2 [ setxyz 0 0.4 0 set heading-vector [0 0 1] ]
+  ask boid 0 [
+    stage-flocking-step
+    check-vector remembered-centre [1 1 0] "S5-02 refresh waits for commit"
+    check-vector next-remembered-centre [0.2 0.2 0] "S5-02 refreshed centre"
+    check-vector next-remembered-velocity [-1 0 1] "S5-02 refreshed velocity"
+    check-close next-memory-tick 6 "S5-02 refreshed tick"
+    check-vector desired-heading-vector (list (-1 / sqrt 2) (-1 / sqrt 2) 0) "S5-02 separation still overrides normal steering"
+    commit-neighbour-memory
+    check-close memory-tick 6 "S5-02 refresh committed"
+  ]
+  ask boid 2 [ set heading-vector [1 0 0] ]
+  ask boid 0 [
+    observe-neighbours
+    check-vector next-remembered-velocity [0 0 0] "S5-02 opposing velocities cancel"
+    commit-neighbour-memory
+    if not memory-valid? [ error "S5-02: a zero mean velocity invalidated memory." ]
+  ]
+  set desired-speed saved-speed
+  set time-step saved-step
+  setup
+  print "PASS S5-02: setup tick 0; centre [1 1 0], velocity [1 1 0], tick 4; refreshed [0.2 0.2 0], [-1 0 1], tick 6; cancellation [0 0 0]."
+end
+
+to check-recovery-prediction
+  let saved-step time-step
+  let saved-strategy strategy
+  set time-step 0.5
+  foreach ["baseline" "static"] [ treatment ->
+    set strategy treatment
+    setup
+    make-test-flock [[0 0 0]] [[0 0 1]]
+    set target-direction [-1 0 0]
+    tick-advance 7
+    ask boid 0 [
+      set informed? (treatment = "static")
+      set remembered-centre [1 1 0]
+      set remembered-velocity [1 1 0]
+      set memory-tick 4
+      set memory-valid? true
+      check-vector predicted-neighbour-centre [2.5 2.5 0] "S5-03 tick difference times dt"
+      stage-flocking-step
+      check-vector desired-heading-vector (list (1 / sqrt 2) (1 / sqrt 2) 0) "S5-03 recovery overrides persistence and preference"
+      check-vector next-heading-vector (list (sin 2.5 / sqrt 2) (sin 2.5 / sqrt 2) (cos 2.5)) "S5-03 bounded recovery turn"
+      check-vector next-position (list (0.05 * sin 2.5 / sqrt 2) (0.05 * sin 2.5 / sqrt 2) (0.05 * cos 2.5)) "S5-03 integrated recovery position"
+      check-close next-applied-directional-weight 0 "S5-03 no applied preference"
+      commit-movement
+      record-flocking-diagnostics
+      check-vector remembered-centre [1 1 0] "S5-03 isolation preserves last centre"
+      check-vector remembered-velocity [1 1 0] "S5-03 isolation preserves last velocity"
+      check-close memory-tick 4 "S5-03 isolation does not refresh timestamp"
+    ]
+    check-close informed-normal-agent-ticks 0 "S5-03 recovery excluded from normal denominator"
+  ]
+  set time-step saved-step
+  set strategy saved-strategy
+  setup
+  print "PASS S5-03: both strategies predict [2.5 2.5 0], turn 2.5 degrees, apply zero preference and preserve memory."
+end
+
+to check-periodic-recovery
+  let saved-step time-step
+  let saved-speed desired-speed
+  set time-step 0.5
+  set desired-speed sqrt 3
+  setup
+  resize-world -5 5 -3 3 -4 4
+  reset-ticks  ; Resizing clears the clock in NetLogo 3D.
+  make-test-flock [[5 3 4] [5.25 3.25 4.25] [-5.25 -3.25 -4.25]] [[1 0 0] [1 1 1] [1 1 1]]
+  ask boid 0 [
+    observe-neighbours
+    check-vector next-remembered-centre [-5.5 -3.5 -4.5] "S5-04 local centre wraps at all upper edges"
+  ]
+  ask boid 2 [ die ]
+  tick-advance 2
+  ask boid 0 [ observe-neighbours commit-neighbour-memory ]
+  ask boid 1 [ die ]
+  tick-advance 4
+  ask boid 0 [
+    check-vector remembered-centre [5.25 3.25 4.25] "S5-04 observed seam centre"
+    check-vector remembered-velocity [1 1 1] "S5-04 observed 3D velocity"
+    check-vector predicted-neighbour-centre [-3.75 -1.75 -2.75] "S5-04 three unequal seam predictions"
+    check-vector (periodic-displacement boid-position predicted-neighbour-centre) [2.25 2.25 2.25] "S5-04 minimum-image target direction"
+    stage-flocking-step
+    check-vector desired-heading-vector (list (1 / sqrt 3) (1 / sqrt 3) (1 / sqrt 3)) "S5-04 recovery uses periodic displacement"
+  ]
+  tick-advance 20
+  ask boid 0 [ check-vector predicted-neighbour-centre [-4.75 1.25 -1.75] "S5-04 multiple wraps with unchanged memory" ]
+  set time-step saved-step
+  set desired-speed saved-speed
+  setup
+  print "PASS S5-04: seam centre [-5.5 -3.5 -4.5]; predictions [-3.75 -1.75 -2.75] and [-4.75 1.25 -1.75]."
+end
+
+to make-reconnection-flock
+  make-test-flock [[0 0 0] [3 0 0]] [[1 0 0] [-1 0 0]]
+  foreach sort boids [ current-boid -> ask current-boid [ observe-neighbours ] ]
+  foreach sort boids [ current-boid -> ask current-boid [ commit-neighbour-memory ] ]
+  ask boid 1 [ setxyz 3.15 0 0 ]
+end
+
+to check-recovery-reconnection
+  let saved-strategy strategy
+  set strategy "baseline"
+  setup
+  make-reconnection-flock
+  go
+  check-vector [boid-position] of boid 0 [0.1 0 0] "S5-05 first recovering position"
+  check-vector [boid-position] of boid 1 [3.05 0 0] "S5-05 second recovering position"
+  foreach sort boids [ current-boid -> ask current-boid [ check-close isolation-ticks 1 "S5-05 isolation duration before observation" ] ]
+  check-close total-reconnections 0 "S5-05 newly formed edge is observed next step"
+  go
+  ask boid 0 [
+    check-vector remembered-centre [3.05 0 0] "S5-05 reconnect centre is pre-movement snapshot"
+    check-vector remembered-velocity [-0.1 0 0] "S5-05 reconnect velocity"
+    check-close memory-tick 1 "S5-05 reconnect observation tick"
+  ]
+  foreach sort boids [ current-boid -> ask current-boid [ check-close isolation-ticks 0 "S5-05 reset duration" ] ]
+  check-close total-reconnections 2 "S5-05 two directed reconnection events"
+  check-close total-isolated-agent-ticks 2 "S5-05 two isolated boid-ticks"
+  go
+  check-close total-reconnections 2 "S5-05 continuing connection is not another event"
+  set strategy saved-strategy
+  setup
+  print "PASS S5-05: positions [0.1 0 0], [3.05 0 0]; refreshed at tick 1; isolation 1 then 0; reconnections 2, counted once."
+end
+
+to check-undefined-recovery
+  let saved-strategy strategy
+  set strategy "static"
+  setup
+  make-test-flock [[0 0 0]] [[1 0 0]]
+  set target-direction [0 1 0]
+  ask boid 0 [
+    set informed? true
+    set memory-valid? true
+    ; Initial memory vectors are zero: the prediction is exactly our position.
+    stage-flocking-step
+    check-vector desired-heading-vector [0 0 0] "S5-06 coincident predicted centre"
+    check-vector next-heading-vector [1 0 0] "S5-06 no preference fallback"
+    check-vector next-position [0.1 0 0] "S5-06 undefined recovery still moves"
+    set remembered-centre [1.0E-12 0 0]
+    stage-flocking-step
+    check-vector desired-heading-vector [0 0 0] "S5-06 tiny recovery direction uses existing tolerance"
+    commit-movement
+    record-flocking-diagnostics
+  ]
+  check-close total-undefined-steering-directions 1 "S5-06 existing undefined diagnostic"
+  check-close total-applied-directional-weight 0 "S5-06 undefined recovery suppresses preference"
+  check-close informed-normal-agent-ticks 0 "S5-06 undefined recovery is not normal steering"
+  set strategy saved-strategy
+  setup
+  print "PASS S5-06: zero/tiny target displacement retains +x, moves 0.1, applies no preference; undefined count 1."
+end
+
+to check-recovery-obstacle-priority
+  let saved-margin safety-margin
+  set safety-margin 0
+  setup
+  make-test-flock [[0 0 0]] [[1 0 0]]
+  let sphere-position (list (2 * cos 5) (2 * sin 5) 0)
+  add-spherical-obstacle sphere-position 0.05
+  prepare-avoidance-directions
+  ask boid 0 [
+    set memory-valid? true
+    set remembered-centre [0 2 0]
+  ]
+  go
+  ask boid 0 [
+    if not next-obstacle-threat? [ error "S5-07: recovery intended heading did not trigger avoidance." ]
+    check-vector desired-heading-vector [0 1 0] "S5-07 recovery requested +y"
+    check-vector heading-vector [1 0 0] "S5-07 avoidance chooses safe current heading"
+    check-vector remembered-centre [0 2 0] "S5-07 obstacle does not erase memory"
+  ]
+  setup
+  make-test-flock [[0 0 0] [0 2 0]] [[1 0 0] [0 1 0]]
+  add-spherical-obstacle sphere-position 0.05
+  go
+  ask boid 0 [
+    if not next-obstacle-threat? or not memory-valid? [ error "S5-07: avoidance prevented memory initialization." ]
+    check-vector remembered-centre [0 2 0] "S5-07 observe through avoidance"
+    check-vector remembered-velocity [0 0.1 0] "S5-07 velocity from observed heading"
+    check-close memory-tick 0 "S5-07 observe before movement"
+  ]
+  set safety-margin saved-margin
+  setup
+  print "PASS S5-07: avoidance overrides recovery with +x; observed memory still refreshed under avoidance."
+end
+
+to check-synchronous-recovery
+  let saved-environment environment
+  let saved-strategy strategy
+  foreach ["baseline" "static"] [ treatment ->
+    set strategy treatment
+    foreach ["E0" "E1"] [ layout ->
+      set environment layout
+      setup
+      if layout = "E0" [ make-reconnection-flock ]
+      repeat 30 [
+        let committed-state (list movement-snapshot memory-snapshot diagnostic-snapshot total-reconnections)
+        foreach sort boids [ current-boid -> ask current-boid [ stage-flocking-step ] ]
+        let staged-state (list staged-flocking-snapshot staged-memory-snapshot staged-obstacle-snapshot)
+        foreach reverse sort boids [ current-boid -> ask current-boid [ stage-flocking-step ] ]
+        if staged-state != (list staged-flocking-snapshot staged-memory-snapshot staged-obstacle-snapshot) [ error "S5-08: staging order changed recovery." ]
+        if committed-state != (list movement-snapshot memory-snapshot diagnostic-snapshot total-reconnections) [ error "S5-08: staging changed committed memory/state." ]
+        foreach reverse sort boids [ current-boid -> ask current-boid [ commit-movement record-flocking-diagnostics record-obstacle-diagnostics ] ]
+        tick
+        measure-collective-state
+        update-run-status
+      ]
+      let first-run (list movement-snapshot memory-snapshot diagnostic-snapshot total-reconnections polarization connectivity)
+      setup
+      if layout = "E0" [ make-reconnection-flock ]
+      random-seed 54321
+      repeat 30 [ go ]
+      if first-run != (list movement-snapshot memory-snapshot diagnostic-snapshot total-reconnections polarization connectivity) [ error "S5-08: recovery replay differs from reversed-order execution." ]
+    ]
+  ]
+  set environment saved-environment
+  set strategy saved-strategy
+  setup
+  print "PASS S5-08: baseline/static E0 recovering pair and E1 seeded runs reproduce memory, movement and diagnostics after 30 ticks, with reversed order and changed random stream."
+end
+
+to-report memory-snapshot
+  report map [current-boid -> [
+    (list remembered-centre remembered-velocity memory-tick memory-valid? isolation-ticks)
+  ] of current-boid] sort boids
+end
+
+to-report staged-memory-snapshot
+  report map [current-boid -> [
+    (list next-remembered-centre next-remembered-velocity next-memory-tick next-memory-valid?)
+  ] of current-boid] sort boids
+end

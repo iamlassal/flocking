@@ -425,6 +425,7 @@ to make-test-flock [positions headings]
       set heading-vector unit-or-zero direction
       set informed? false
       initialize-obstacle-diagnostics
+      initialize-neighbour-memory
       set desired-heading-vector heading-vector
       set next-heading-vector heading-vector
       set next-position boid-position

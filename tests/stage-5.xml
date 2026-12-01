@@ -1,0 +1,104 @@
+<?xml version='1.0' encoding='utf-8'?>
+<experiments>
+  <experiment name="stage-5-self-checks" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false" timeLimit="1">
+    <setup>carefully [ run-self-checks ] [ print error-message error error-message ]</setup>
+    <go>go</go>
+    <metrics>
+      <metric>count boids</metric>
+      <metric>ticks</metric>
+      <metric>stage-5-checks-completed?</metric>
+    </metrics>
+    <constants>
+      <enumeratedValueSet variable="boid-count">
+        <value value="25" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="seed">
+        <value value="100" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="time-step">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="desired-speed">
+        <value value="0.1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="maximum-turn-rate">
+        <value value="5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="lattice-spacing">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="world-side-factor">
+        <value value="10" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="position-jitter-fraction">
+        <value value="0.15" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="initial-cone-half-angle">
+        <value value="15" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="perception-radius">
+        <value value="3" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="separation-radius">
+        <value value="0.8" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="persistence-weight">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="alignment-weight">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="cohesion-weight">
+        <value value="0.5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="strategy">
+        <value value="&quot;static&quot;" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="requested-informed-proportion">
+        <value value="0.1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="base-influence-weight">
+        <value value="1" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="angle-tolerance">
+        <value value="10" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="minimum-polarization">
+        <value value="0.95" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="minimum-connectivity-required">
+        <value value="0.95" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="hold-duration">
+        <value value="50" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="deadline">
+        <value value="2000" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="environment">
+        <value value="&quot;E0&quot;" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="obstacle-radius-factor">
+        <value value="0.5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="obstacle-distance-factor">
+        <value value="3" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="lookahead-distance">
+        <value value="3" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="safety-margin">
+        <value value="0.5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="angular-ring-spacing">
+        <value value="5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="azimuth-arc-spacing">
+        <value value="5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="contact-clearance">
+        <value value="1.0E-8" />
+      </enumeratedValueSet>
+    </constants>
+  </experiment>
+</experiments>

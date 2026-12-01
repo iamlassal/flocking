@@ -1,6 +1,6 @@
 globals [stage-4-checks-completed? stage-4-regression-completed?]
 
-to run-self-checks
+to run-stage-4-checks
   let saved-environment environment
   set environment "E0"
   run-stage-3-checks

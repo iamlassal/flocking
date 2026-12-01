@@ -1,0 +1,43 @@
+; One last observation per boid, shared by every strategy. No history or expiry.
+
+to initialize-neighbour-memory
+  set remembered-centre [0 0 0]
+  set remembered-velocity [0 0 0]
+  set memory-tick 0
+  set memory-valid? false
+  set isolation-ticks 0
+  set next-remembered-centre remembered-centre
+  set next-remembered-velocity remembered-velocity
+  set next-memory-tick memory-tick
+  set next-memory-valid? memory-valid?
+end
+
+to stage-neighbour-memory
+  ; Reuse this tick's observations; never change committed memory here.
+  set next-remembered-centre remembered-centre
+  set next-remembered-velocity remembered-velocity
+  set next-memory-tick memory-tick
+  set next-memory-valid? memory-valid?
+  if next-neighbour-count > 0 [
+    set next-remembered-centre wrap-position (vector-add boid-position next-mean-neighbour-displacement)
+    ; The raw mean retains cancellation between headings. Desired velocity
+    ; approximates actual velocity when obstacles truncate neighbour motion.
+    set next-remembered-velocity vector-scale next-mean-neighbour-heading desired-speed
+    set next-memory-tick ticks
+    set next-memory-valid? true
+  ]
+end
+
+to commit-neighbour-memory
+  set remembered-centre next-remembered-centre
+  set remembered-velocity next-remembered-velocity
+  set memory-tick next-memory-tick
+  set memory-valid? next-memory-valid?
+end
+
+to-report predicted-neighbour-centre
+  ; ticks counts steps; velocity is distance per simulated time unit.
+  ; As with movement, experiments must hold time-step fixed throughout a run.
+  let elapsed-time (ticks - memory-tick) * time-step
+  report wrap-position (vector-add remembered-centre (vector-scale remembered-velocity elapsed-time))
+end

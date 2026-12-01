@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <experiments>
   <experiment name="stage-4-self-checks" repetitions="1" sequentialRunOrder="true" runMetricsEveryStep="false" timeLimit="1">
-    <setup>run-self-checks</setup>
+    <setup>run-stage-4-checks</setup>
     <go>go</go>
     <metrics>
       <metric>count boids</metric>
