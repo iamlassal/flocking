@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <model version="NetLogo 3D 7.0.4" snapToGrid="true">
   <code><![CDATA[__includes [
+  "configuration.nls"
   "geometry.nls"
   "initialization.nls"
   "flocking.nls"
@@ -13,6 +14,8 @@
   "avoidance.nls"
   "tests/stage-4-checks.nls"
   "tests/stage-5-checks.nls"
+  "tests/stage-6-checks.nls"
+  "tests/configuration-checks.nls"
   "tests/self-checks.nls"
   "tests/stage-2-checks.nls"
   "tests/stage-3-checks.nls"
@@ -80,6 +83,7 @@ globals [
   observed-agent-ticks
   total-applied-directional-weight
   informed-normal-agent-ticks
+  informed-zero-influence-agent-ticks
   total-personal-space-violations
   total-separation-activations
   total-coincident-neighbour-observations
@@ -132,7 +136,8 @@ boids-own [
 
 to setup
   validate-settings
-  clear-all
+  clear-simulation-state
+  set run-configuration configuration-values
   random-seed seed
   size-world-for-population
   initialize-flock
@@ -225,70 +230,41 @@ to update-visible-orientation
 end]]></code>
   <widgets>
     <view3d wrappingAllowedZ="true" x="0" wrappingAllowedX="true" y="0" minPycor="-16" height="434" showTickCounter="true" patchSize="13.0" fontSize="10" wrappingAllowedY="true" width="434" tickCounterLabel="ticks" maxPycor="16" updateMode="0" frameRate="30.0" maxPzcor="16" maxPxcor="16" minPxcor="-16" minPzcor="-16"></view3d>
-    <button x="5" y="5" height="40" disableUntilTicks="true" forever="false" kind="Observer" width="55" display="step">go</button>
-    <button x="65" y="5" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="55">setup</button>
-    <input x="540" multiline="false" y="5" height="60" variable="seed" type="number" width="250">100.0</input>
-    <slider x="540" step="1" y="70" max="100" width="250" display="boid-count" height="50" min="1" direction="Horizontal" default="100.0" variable="boid-count"></slider>
-    <input x="10" multiline="false" y="130" height="60" variable="time-step" type="number" width="125">1.0</input>
-    <input x="145" multiline="false" y="130" height="60" variable="desired-speed" type="number" width="125">0.1</input>
-    <input x="280" multiline="false" y="130" height="60" variable="maximum-turn-rate" type="number" width="150">5.0</input>
-    <input x="10" multiline="false" y="200" height="60" variable="lattice-spacing" type="number" width="180">1.0</input>
-    <input x="200" multiline="false" y="200" height="60" variable="world-side-factor" type="number" width="180">10.0</input>
-    <input x="390" multiline="false" y="200" height="60" variable="position-jitter-fraction" type="number" width="180">0.15</input>
-    <input x="580" multiline="false" y="200" height="60" variable="perception-radius" type="number" width="180">3.0</input>
-    <input x="10" multiline="false" y="270" height="60" variable="initial-cone-half-angle" type="number" width="180">15.0</input>
-    <input x="200" multiline="false" y="270" height="60" variable="separation-radius" type="number" width="180">0.8</input>
-    <input x="390" multiline="false" y="270" height="60" variable="persistence-weight" type="number" width="180">1.0</input>
-    <input x="580" multiline="false" y="270" height="60" variable="alignment-weight" type="number" width="180">1.0</input>
-    <input x="10" multiline="false" y="340" height="60" variable="cohesion-weight" type="number" width="180">0.5</input>
-    <chooser x="10" y="410" height="60" variable="strategy" current="1" width="180" display="strategy">
+    <button x="115" y="205" height="40" disableUntilTicks="true" forever="false" kind="Observer" width="100" display="step">go</button>
+    <button x="5" y="205" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="100">setup</button>
+    <input x="260" multiline="false" y="5" height="60" variable="seed" type="number" width="245">100.0</input>
+    <slider x="5" step="1" y="5" max="100" width="245" display="boid-count" height="50" min="1" direction="Horizontal" default="100.0" variable="boid-count"></slider>
+    <chooser x="5" y="70" height="60" variable="strategy" current="1" width="245" display="strategy">
       <choice type="string" value="baseline"></choice>
       <choice type="string" value="static"></choice>
+      <choice type="string" value="adaptive"></choice>
     </chooser>
-    <input x="200" multiline="false" y="410" height="60" variable="requested-informed-proportion" type="number" width="260">0.1</input>
-    <input x="480" multiline="false" y="410" height="60" variable="base-influence-weight" type="number" width="180">1.0</input>
-    <input x="10" multiline="false" y="480" height="60" variable="angle-tolerance" type="number" width="180">10.0</input>
-    <input x="200" multiline="false" y="480" height="60" variable="minimum-polarization" type="number" width="180">0.95</input>
-    <input x="390" multiline="false" y="480" height="60" variable="minimum-connectivity-required" type="number" width="270">0.95</input>
-    <input x="10" multiline="false" y="550" height="60" variable="hold-duration" type="number" width="180">50.0</input>
-    <input x="200" multiline="false" y="550" height="60" variable="deadline" type="number" width="180">2000.0</input>
-    <button x="125" y="5" height="40" disableUntilTicks="true" forever="true" kind="Observer" width="110" display="run / stop">go</button>
-    <monitor x="800" precision="3" y="5" height="60" fontSize="11" width="195" display="ticks">ticks</monitor>
-    <monitor x="1000" precision="3" y="5" height="60" fontSize="11" width="195" display="active strategy">run-strategy</monitor>
-    <monitor x="800" precision="3" y="70" height="60" fontSize="11" width="195" display="informed count">informed-count</monitor>
-    <monitor x="1000" precision="3" y="70" height="60" fontSize="11" width="195" display="actual informed fraction">actual-informed-proportion</monitor>
-    <monitor x="800" precision="3" y="135" height="60" fontSize="11" width="195" display="polarization P">polarization</monitor>
-    <monitor x="1000" precision="3" y="135" height="60" fontSize="11" width="195" display="target error (degrees)">directional-error-display</monitor>
-    <monitor x="800" precision="3" y="200" height="60" fontSize="11" width="195" display="connectivity C">connectivity</monitor>
-    <monitor x="1000" precision="3" y="200" height="60" fontSize="11" width="195" display="consecutive success ticks">consecutive-success-ticks</monitor>
-    <monitor x="800" precision="3" y="265" height="60" fontSize="11" width="195" display="outcome">run-outcome</monitor>
-    <monitor x="1000" precision="3" y="265" height="60" fontSize="11" width="195" display="acquisition tick">ifelse-value (run-outcome = "success") [acquisition-tick] ["not acquired"]</monitor>
-    <monitor x="800" precision="3" y="330" height="60" fontSize="11" width="195" display="minimum connectivity">minimum-connectivity-observed</monitor>
-    <monitor x="1000" precision="3" y="330" height="60" fontSize="11" width="195" display="mean applied influence">mean-applied-directional-weight</monitor>
-    <chooser x="10" y="620" height="60" variable="environment" current="0" width="180" display="environment">
+    <input x="260" multiline="false" y="70" height="60" variable="requested-informed-proportion" type="number" width="245">0.1</input>
+    <input x="260" multiline="false" y="135" height="60" variable="base-influence-weight" type="number" width="245">1.0</input>
+    <button x="225" y="205" height="40" disableUntilTicks="true" forever="true" kind="Observer" width="150" display="run / stop">go</button>
+    <monitor x="5" precision="3" y="255" height="60" fontSize="11" width="245" display="ticks">ticks</monitor>
+    <monitor x="260" precision="3" y="255" height="60" fontSize="11" width="245" display="polarization P">polarization</monitor>
+    <monitor x="5" precision="3" y="320" height="60" fontSize="11" width="245" display="target error (degrees)">directional-error-display</monitor>
+    <monitor x="260" precision="3" y="320" height="60" fontSize="11" width="245" display="connectivity C">connectivity</monitor>
+    <monitor x="5" precision="3" y="385" height="60" fontSize="11" width="245" display="consecutive success ticks">consecutive-success-ticks</monitor>
+    <monitor x="260" precision="3" y="385" height="60" fontSize="11" width="245" display="outcome">run-outcome</monitor>
+    <chooser x="5" y="135" height="60" variable="environment" current="0" width="245" display="environment">
       <choice type="string" value="E0"></choice>
       <choice type="string" value="E1"></choice>
       <choice type="string" value="E2"></choice>
       <choice type="string" value="E3"></choice>
     </chooser>
-    <input x="200" multiline="false" y="620" height="60" variable="obstacle-radius-factor" type="number" width="180">0.5</input>
-    <input x="390" multiline="false" y="620" height="60" variable="obstacle-distance-factor" type="number" width="180">3.0</input>
-    <input x="10" multiline="false" y="690" height="60" variable="lookahead-distance" type="number" width="180">3.0</input>
-    <input x="200" multiline="false" y="690" height="60" variable="safety-margin" type="number" width="180">0.5</input>
-    <input x="390" multiline="false" y="690" height="60" variable="angular-ring-spacing" type="number" width="180">5.0</input>
-    <input x="580" multiline="false" y="690" height="60" variable="azimuth-arc-spacing" type="number" width="180">5.0</input>
-    <input x="580" multiline="false" y="620" height="60" variable="contact-clearance" type="number" width="180">1.0E-8</input>
-    <monitor x="800" precision="3" y="395" height="60" fontSize="11" width="195" display="active environment">run-environment</monitor>
-    <monitor x="1000" precision="3" y="395" height="60" fontSize="11" width="195" display="obstacle threats">total-obstacle-threats</monitor>
-    <monitor x="800" precision="3" y="460" height="60" fontSize="11" width="195" display="fraction ever threatened">fraction-ever-threatened</monitor>
-    <monitor x="1000" precision="3" y="460" height="60" fontSize="11" width="195" display="collision truncations">total-collision-truncations</monitor>
-    <monitor x="800" precision="3" y="525" height="60" fontSize="11" width="195" display="no-safe fallbacks">total-no-safe-directions</monitor>
-    <monitor x="1000" precision="3" y="525" height="60" fontSize="11" width="195" display="avoidance turn reversals">avoidance-turn-reversals</monitor>
   </widgets>
-  <info><![CDATA[Stage 5: predictive spatial recovery
+  <info><![CDATA[Stage 6: adaptive directional influence
 
-Choose baseline/static and E0-E3, then setup. step/run advances synchronous ticks.
+Choose baseline/static/adaptive and E0-E3, then setup. step/run advances synchronous ticks.
 Orange boids are informed; blue are uninformed; gray spheres are physical obstacles.
+The interface exposes the six research controls and six essential monitors.
+configuration.nls holds controlled settings and unchanged defaults. Interactive
+open initializes defaults; repeated setup preserves selected settings. Use
+restore-default-configuration explicitly to reset all settings, then setup.
+BehaviorSpace must specify controlled parameters explicitly; the supplied pilot
+already does. run-configuration and configuration-values record actual settings.
 Existing flocking, influence and obstacle defaults are unchanged.
 
 Obstacle layouts use radius 0.5 * nominal flock radius and centre distance 3 *
@@ -313,9 +289,17 @@ avoidance retain priority. Rediscovered neighbours refresh memory. Keep the
 fixed timestep unchanged during a run. Predictions may become stale; desired
 velocity only approximates motion when obstacles truncate movement.
 
-Run run-self-checks with default parameters for all five stages.
+Adaptive informed boids multiply base influence by max(0, 1 - phi / alpha),
+where phi compares their current heading with the normalized local mean and
+alpha = adaptive-suppression-angle (45 degrees). Undefined means and isolation
+without memory give zero influence. Only normal steering applies influence.
+mean-informed-normal-influence and fraction-informed-normal-zero-influence
+exclude separation, recovery and emergency avoidance; empty denominators export
+blank values. The existing all-agent influence mean is unchanged.
+
+Run run-self-checks for all six stages using its explicit test fixture.
 See VERIFICATION.md for expectations, executed results and reproduction commands.
-Adaptive influence (Stage 6) is not implemented.]]></info>
+These checks do not establish predictive validity or calibrated parameters.]]></info>
   <turtleShapes>
     <shape name="default" rotatable="true" editableColorIndex="0">
       <polygon color="-1920102913" filled="true" marked="true">
@@ -1156,6 +1140,8 @@ Adaptive influence (Stage 6) is not implemented.]]></info>
       <go>go</go>
       <exitCondition>run-outcome != "running"</exitCondition>
       <metrics>
+        <metric>run-configuration</metric>
+        <metric>configuration-values</metric>
         <metric>count boids</metric>
         <metric>ticks</metric>
         <metric>run-strategy</metric>
@@ -1179,6 +1165,9 @@ Adaptive influence (Stage 6) is not implemented.]]></info>
         <metric>total-applied-directional-weight</metric>
         <metric>mean-applied-directional-weight</metric>
         <metric>informed-normal-agent-ticks</metric>
+        <metric>informed-zero-influence-agent-ticks</metric>
+        <metric>mean-informed-normal-influence</metric>
+        <metric>fraction-informed-normal-zero-influence</metric>
         <metric>observed-agent-ticks</metric>
         <metric>total-separation-activations</metric>
         <metric>total-personal-space-violations</metric>
@@ -1209,6 +1198,9 @@ Adaptive influence (Stage 6) is not implemented.]]></info>
         <metric>total-truncated-distance</metric>
       </metrics>
       <constants>
+        <enumeratedValueSet variable="adaptive-suppression-angle">
+          <value value="45" />
+        </enumeratedValueSet>
         <enumeratedValueSet variable="boid-count">
           <value value="25"></value>
         </enumeratedValueSet>

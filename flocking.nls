@@ -56,7 +56,7 @@ to choose-flocking-direction
       ; Recovery is shared by all strategies and has no persistence or weight.
       set desired-heading-vector unit-or-zero (periodic-displacement boid-position predicted-neighbour-centre)
     ] [
-      set next-applied-directional-weight static-directional-weight
+      set next-applied-directional-weight directional-influence-weight
       set desired-heading-vector normal-steering-direction heading-vector
         next-mean-neighbour-heading next-mean-neighbour-displacement next-applied-directional-weight
     ]
@@ -104,6 +104,9 @@ to record-flocking-diagnostics
   if informed? and next-personal-space-count = 0 and not next-obstacle-threat?
     and not (next-neighbour-count = 0 and memory-valid?) [
     set informed-normal-agent-ticks informed-normal-agent-ticks + 1
+    if next-applied-directional-weight = 0 [
+      set informed-zero-influence-agent-ticks informed-zero-influence-agent-ticks + 1
+    ]
   ]
   set total-personal-space-violations total-personal-space-violations + next-personal-space-count
   set total-coincident-neighbour-observations total-coincident-neighbour-observations + next-coincident-neighbour-count

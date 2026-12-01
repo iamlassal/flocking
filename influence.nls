@@ -2,7 +2,9 @@
 ; They are drawn for every strategy, so paired runs share the same setup.
 
 to validate-influence-settings
-  if not member? strategy ["baseline" "static"] [ error "strategy must be baseline or static." ]
+  if not member? strategy ["baseline" "static" "adaptive"] [ error "strategy must be baseline, static or adaptive." ]
+  if not is-number? adaptive-suppression-angle [ error "adaptive-suppression-angle must be a positive number of degrees." ]
+  if adaptive-suppression-angle <= 0 [ error "adaptive-suppression-angle must be a positive number of degrees." ]
   if requested-informed-proportion < 0 or requested-informed-proportion > 1 [
     error "requested-informed-proportion must be between 0 and 1."
   ]
@@ -42,7 +44,7 @@ to initialize-informed-boids
   set run-strategy strategy
   set run-requested-informed-proportion requested-informed-proportion
   set informed-count 0
-  if run-strategy = "static" [
+  if member? run-strategy ["static" "adaptive"] [
     set informed-count informed-count-for-proportion (count boids) run-requested-informed-proportion
   ]
   let selected-identities sublist informed-identity-order 0 informed-count
@@ -55,7 +57,16 @@ to initialize-informed-boids
   set actual-informed-proportion informed-count / count boids
 end
 
-to-report static-directional-weight
-  if run-strategy = "static" and informed? [ report base-influence-weight ]
+to-report directional-influence-weight
+  ; Called only for normal steering, using this boid's current observation.
+  if not informed? [ report 0 ]
+  if run-strategy = "static" [ report base-influence-weight ]
+  if run-strategy = "adaptive" [
+    if next-neighbour-count = 0 [ report 0 ]
+    let neighbour-direction unit-or-zero next-mean-neighbour-heading
+    if neighbour-direction = [0 0 0] [ report 0 ]
+    let disagreement angle-between heading-vector neighbour-direction
+    report base-influence-weight * max (list 0 (1 - disagreement / adaptive-suppression-angle))
+  ]
   report 0
 end

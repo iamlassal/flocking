@@ -18,6 +18,7 @@ globals [
   cohesion-weight           ; Local-centre contribution, dimensionless.
   ; Directional influence: strategy, requested-informed-proportion and
   ; base-influence-weight remain interface controls; defaults are below.
+  adaptive-suppression-angle ; Positive disagreement angle giving zero influence, degrees.
   ; Obstacles and avoidance
   obstacle-radius-factor    ; Physical sphere radius / nominal flock radius, ratio.
   obstacle-distance-factor  ; Sphere-centre distance / nominal flock radius, ratio.
@@ -62,9 +63,10 @@ to restore-default-configuration
   set alignment-weight 1
   set cohesion-weight 0.5
   ; Directional influence (interface controls)
-  set strategy "static"                ; baseline or static; adaptive is not implemented.
+  set strategy "static"                ; baseline, static or adaptive.
   set requested-informed-proportion 0.1 ; Requested informed fraction in [0, 1].
-  set base-influence-weight 1           ; Static target contribution, dimensionless.
+  set base-influence-weight 1           ; Maximum target contribution, dimensionless.
+  set adaptive-suppression-angle 45
   ; Obstacles and avoidance
   set environment "E0"                 ; E0–E3 deterministic layout (interface control).
   set obstacle-radius-factor 0.5
@@ -83,9 +85,10 @@ to restore-default-configuration
 end
 
 ; Preserve settings in local lists while clear-all resets all simulation globals.
-; Widget globals survive clear-all natively. These lists cover the 24 code globals.
+; Widget globals survive clear-all natively. These locals cover the 25 code parameters.
 ; Use this instead of raw clear-all when keeping the selected configuration.
 to clear-simulation-state
+  let influence-angle adaptive-suppression-angle
   let world-settings (list lattice-spacing world-side-factor position-jitter-fraction initial-cone-half-angle)
   let movement-settings (list time-step desired-speed maximum-turn-rate)
   let flocking-settings (list perception-radius separation-radius persistence-weight alignment-weight cohesion-weight)
@@ -93,6 +96,7 @@ to clear-simulation-state
     safety-margin angular-ring-spacing azimuth-arc-spacing contact-clearance)
   let success-settings (list angle-tolerance minimum-polarization minimum-connectivity-required hold-duration deadline)
   clear-all
+  set adaptive-suppression-angle influence-angle
   set lattice-spacing item 0 world-settings
   set world-side-factor item 1 world-settings
   set position-jitter-fraction item 2 world-settings
@@ -140,6 +144,7 @@ to-report configuration-values
     (list "strategy" strategy)
     (list "requested-informed-proportion" requested-informed-proportion)
     (list "base-influence-weight" base-influence-weight)
+    (list "adaptive-suppression-angle" adaptive-suppression-angle)
     (list "environment" environment)
     (list "obstacle-radius-factor" obstacle-radius-factor)
     (list "obstacle-distance-factor" obstacle-distance-factor)

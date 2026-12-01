@@ -2,7 +2,7 @@ globals [stage-5-checks-completed?]
 
 ; Analytical expectations were recorded in VERIFICATION.md before implementation.
 ; All fixtures use the existing native assertion procedures and restore settings.
-to run-self-checks
+to run-stage-5-checks
   set-verification-parameters
   let saved-environment environment
   set environment "E0"

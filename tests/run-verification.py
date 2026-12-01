@@ -1,6 +1,6 @@
-"""One-off configuration and Stage 1–5 verification runner; uses only the Python standard library.
+"""Configuration and Stage 1–6 verification runner; uses only the Python standard library.
 Run from the project root with JAVA_HOME and NETLOGO_DIR set. Never runs pilots.
-Historical XML stays untouched; generated copies pin missing Stage 4 settings.
+Historical XML stays untouched; generated copies pin missing Stage 4/6 settings.
 """
 import csv
 import hashlib
@@ -14,20 +14,21 @@ import sys
 import xml.etree.ElementTree as ET
 
 root = Path(__file__).resolve().parent.parent
-out = root / (sys.argv[1] if len(sys.argv) > 1 else "results/configuration-verification/run-1")
+out = root / (sys.argv[1] if len(sys.argv) > 1 else "results/stage-6-verification/run-1")
 out.mkdir(parents=True, exist_ok=False)  # Keep earlier evidence intact.
 netlogo = Path(os.environ["NETLOGO_DIR"]) / "netlogo-headless.sh"
 # The older XML predates obstacles. These are fixed verification values,
 # not values read from the current widgets or configuration recommendations.
 missing_settings = {
+    "adaptive-suppression-angle": "45",
     "environment": '\"E0\"', "obstacle-radius-factor": "0.5",
     "obstacle-distance-factor": "3", "lookahead-distance": "3",
     "safety-margin": "0.5", "angular-ring-spacing": "5",
     "azimuth-arc-spacing": "5", "contact-clearance": "1.0E-8",
 }
-fixtures = ["configuration", "configuration-overrides", "stage-5", "stage-3-regression", "stage-4-regression",
+fixtures = ["configuration", "configuration-overrides", "stage-6", "stage-3-regression", "stage-4-regression",
             "behaviorspace-smoke", "behaviorspace-success-smoke",
-            "behaviorspace-obstacle-smoke"]
+            "behaviorspace-obstacle-smoke", "behaviorspace-adaptive-smoke"]
 summary = []
 for name in fixtures:
     tree = ET.parse(root / "tests" / (name + ".xml"))
@@ -41,7 +42,8 @@ for name in fixtures:
             ET.SubElement(entry, "value", value=value)
             added.append(key)
     metrics = experiment.find("metrics")
-    for reporter in ["run-configuration", "configuration-values"]:
+    for reporter in ["run-configuration", "configuration-values", "informed-zero-influence-agent-ticks",
+                     "mean-informed-normal-influence", "fraction-informed-normal-zero-influence"]:
         if reporter not in [m.text for m in metrics]:
             ET.SubElement(metrics, "metric").text = reporter
     xml = out / (name + ".xml")
@@ -65,7 +67,7 @@ for name in fixtures:
     for row in rows:
         assert row["run-configuration"] == row["configuration-values"], row
         actual = dict(re.findall(r'\["?([a-z?-]+)"? ([^\[\]]+)\]', row["run-configuration"]))
-        assert len(actual) == 30, actual
+        assert len(actual) == 31, actual
         for key, value in actual.items():
             if key in ("strategy", "environment"):
                 assert value.strip('"') == row[key], (key, value, row[key])
@@ -84,13 +86,16 @@ for name in fixtures:
             assert row["ticks"] == "4" and row["run-outcome"] == "timeout", row
             assert row["acquisition-tick-for-export"] == "" and row["observed-agent-ticks"] == "32", row
         detail = "4 runs, both seeds repeated, eleven valid zeros and all nondefaults preserved; completion flags true"
-    elif name == "stage-5":
-        assert len(rows) == 1 and rows[0]["stage-5-checks-completed?"] == "true", rows
+    elif name == "stage-6":
+        assert len(rows) == 1 and rows[0]["stage-6-checks-completed?"] == "true", rows
+        assert rows[0]["stage-5-checks-completed?"] == "true", rows
         assert rows[0]["count boids"] == "25" and rows[0]["ticks"] == "1", rows
-        assert "PASS: all stage 1 through stage 5 checks." in log, log
+        assert "PASS: all stage 1 through stage 6 checks." in log, log
         for stage in range(1, 9):
             assert f"PASS S5-{stage:02d}:" in log, log
-        detail = "all Stages 1–5 assertions; completion true; N=25, tick=1"
+        for stage in range(1, 7):
+            assert f"PASS S6-{stage:02d}:" in log, log
+        detail = "all Stages 1–6 assertions; completion flags true; N=25, tick=1"
     elif name == "stage-3-regression":
         assert len(rows) == 1 and rows[0]["count boids"] == "25" and rows[0]["ticks"] == "31", rows
         assert "PASS: all 25 baseline positions and headings exactly match Stage 2 at tick 30 (seed 100)." in log, log
@@ -102,7 +107,8 @@ for name in fixtures:
         detail = "both exact Stage 3 snapshots at tick 30; two completion flags true"
     else:
         success = name == "behaviorspace-success-smoke"
-        expected_rows = 2 if success else (8 if "obstacle" in name else 16)
+        adaptive = name == "behaviorspace-adaptive-smoke"
+        expected_rows = 6 if adaptive else (2 if success else (8 if "obstacle" in name else 16))
         assert len(rows) == expected_rows and len({r["[run number]"] for r in rows}) == expected_rows, rows
         for row in rows:
             assert row["run-outcome"] == ("success" if success else "timeout"), row
@@ -113,19 +119,34 @@ for name in fixtures:
             assert row["total-reconnections"] == "0", row
             n = int(row["boid-count"])
             fraction = float(row["requested-informed-proportion"])
-            informed = int(n * fraction + 0.5) if row["strategy"] == "static" else 0
+            informed = int(n * fraction + 0.5) if row["strategy"] != "baseline" else 0
             assert int(row["informed-count"]) == informed, row
             assert 0 <= float(row["polarization"]) <= 1 + 1e-8, row
             assert 0 < float(row["connectivity"]) <= 1, row
+            eligible = int(row["informed-normal-agent-ticks"])
+            zeros = int(row["informed-zero-influence-agent-ticks"])
+            assert 0 <= zeros <= eligible <= informed * int(row["ticks"]), row
+            if eligible == 0:
+                assert row["mean-informed-normal-influence"] == row["fraction-informed-normal-zero-influence"] == "", row
+            else:
+                applied = float(row["total-applied-directional-weight"])
+                assert abs(float(row["mean-informed-normal-influence"]) - applied / eligible) < 1e-12, row
+                assert abs(float(row["fraction-informed-normal-zero-influence"]) - zeros / eligible) < 1e-12, row
+                assert 0 <= applied <= eligible * float(row["base-influence-weight"]) + 1e-8, row
+        if adaptive:
+            assert {(r["strategy"], r["environment"]) for r in rows} == {
+                (s, e) for s in ["baseline", "static", "adaptive"] for e in ["E0", "E1"]}, rows
+            assert all(r["run-outcome"] != "running" for r in rows), rows
+            assert all(float(r["total-obstacle-threats"]) > 0 for r in rows if r["environment"] == "E1"), rows
         detail = f"{len(rows)} final rows; outcome/tick/acquisition, population, informed counts, agent-ticks, reconnections and metric bounds checked"
     message = f"PASS {name}: {detail}; pinned missing settings: {added}"
     print(message, flush=True)
     summary.append(message)
-manifest = root / "results/configuration-verification/preserved-sha256.json"
+manifest = root / "results/stage-6-verification/preserved-sha256.json"
 if manifest.exists():
     expected = json.loads(manifest.read_text())
     for name, digest in expected.items():
         assert hashlib.sha256((root / name).read_bytes()).hexdigest() == digest, name
-    summary.append(f"PASS preservation: {len(expected)} unchanged behavioural modules, historical fixtures/configurations and earlier results")
+    summary.append(f"PASS preservation: {len(expected)} unchanged historical fixtures/configurations, TASK and earlier results")
 (out / "inspection.txt").write_text("\n".join(summary) + "\n")
 print(summary[-1], flush=True)

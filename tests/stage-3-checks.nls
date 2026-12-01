@@ -430,12 +430,13 @@ end
 
 to check-stage-3-invalid-settings
   let saved-strategy strategy
-  ; STAGE 6: replace this adaptive-rejection case with adaptive acceptance/behaviour checks.
-  ; Keep it until adaptive is implemented as a valid strategy.
+  set strategy "adaptive"
+  setup
+  if run-strategy != "adaptive" [ error "Adaptive strategy was not accepted." ]
   ; A native chooser rejects an unsupported value at assignment, before
   ; setup validation runs. Catch that expected error at the assignment itself.
   let rejected? false
-  carefully [ set strategy "adaptive" ] [ set rejected? true ]
+  carefully [ set strategy "unsupported" ] [ set rejected? true ]
   if not rejected? [ error "The strategy chooser accepted an unsupported strategy." ]
   set strategy saved-strategy
   let saved-proportion requested-informed-proportion

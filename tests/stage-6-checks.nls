@@ -1,0 +1,298 @@
+globals [stage-6-checks-completed?]
+
+; Fixed analytical expectations precede these checks in
+; results/stage-6-verification/analytical-expectations.md.
+to run-self-checks
+  run-stage-5-checks
+  check-adaptive-ramp
+  check-adaptive-local-observations
+  check-adaptive-priorities-and-aggregation
+  check-adaptive-pairing-and-zero-weight
+  check-adaptive-synchronous-replay
+  check-adaptive-settings
+  set-verification-parameters
+  setup
+  set stage-5-checks-completed? true
+  set stage-6-checks-completed? true
+  print "PASS: all stage 1 through stage 6 checks."
+end
+
+to set-adaptive-test-parameters
+  set-verification-parameters
+  set strategy "adaptive"
+  set cohesion-weight 0
+  set safety-margin 0
+  setup
+end
+
+to check-adaptive-ramp
+  set-adaptive-test-parameters
+  foreach [1 2.4] [ base ->
+    set base-influence-weight base
+    let expected [1 0.75 0.5 0.25 0 0 0]
+    if base = 2.4 [ set expected [2.4 1.8 1.2 0.6 0 0 0] ]
+    (foreach [0 11.25 22.5 33.75 45 90 180] expected [ [phi weight] ->
+      make-test-flock [[0 0 0] [0 2 0]]
+        (list [1 0 0] (list (cos phi) (sin phi) 0))
+      ask boid 0 [
+        set informed? true
+        stage-flocking-step
+        check-close next-applied-directional-weight weight "S6-01 analytical ramp"
+      ]
+    ])
+  ]
+  set base-influence-weight 1
+  make-test-flock [[0 0 0] [0 2 0]]
+    (list [1 0 0] (list (cos 22.5) 0 (sin 22.5)))
+  ask boid 0 [
+    set informed? true
+    stage-flocking-step
+    check-close next-applied-directional-weight 0.5 "S6-01 3D disagreement"
+  ]
+  print "PASS S6-01: seven fixed angles, base 1 and 2.4, and 3D half suppression."
+end
+
+to check-adaptive-local-observations
+  set-adaptive-test-parameters
+  make-test-flock [[0 0 0] [2 0 0] [-2 0 0]]
+    (list [1 0 0] (list (cos 30) (sin 30) 0) (list (cos 30) (- sin 30) 0))
+  ask boid 0 [
+    set informed? true
+    stage-flocking-step
+    check-vector next-mean-neighbour-heading (list (cos 30) 0 0) "S6-02 raw mean"
+    check-close next-applied-directional-weight 1 "S6-02 normalized mean, not average angle"
+  ]
+  ask boid 1 [ set heading-vector [1 0 0] ]
+  ask boid 2 [ set heading-vector [-1 0 0] ]
+  ask boid 0 [
+    stage-flocking-step
+    check-close next-applied-directional-weight 0 "S6-02 cancelled mean"
+    if not next-undefined-alignment? [ error "S6-02: undefined mean not logged." ]
+    commit-movement record-flocking-diagnostics
+  ]
+  check-close total-undefined-alignment-means 1 "S6-02 undefined observation counted"
+  ask boid 2 [ set heading-vector [-1 1.0E-12 0] ]
+  ask boid 0 [
+    stage-flocking-step
+    check-close next-applied-directional-weight 0 "S6-02 numerically tiny mean"
+  ]
+
+  ; Distant boids and global diagnostic values cannot affect local influence.
+  make-test-flock [[0 0 0] [0 2 0] [8 8 8]] [[1 0 0] [1 0 0] [-1 0 0]]
+  ask boid 0 [ set informed? true stage-flocking-step ]
+  let local-stage [next-heading-vector] of boid 0
+  set polarization 0
+  set connectivity 0
+  set directional-error 180
+  ask boid 2 [ set heading-vector [0 0 -1] ]
+  ask boid 0 [
+    stage-flocking-step
+    check-close next-applied-directional-weight 1 "S6-02 only local information"
+    check-vector next-heading-vector local-stage "S6-02 distant/global changes irrelevant"
+  ]
+
+  foreach ["baseline" "static" "adaptive"] [ treatment ->
+    set strategy treatment
+    setup
+    set target-direction [0 0 1]
+    make-test-flock [[0 0 0] [0 2 0]] [[1 0 0] [0 1 0]]
+    ask boid 0 [
+      stage-flocking-step
+      check-close next-applied-directional-weight 0 "S6-02 uninformed"
+      check-vector desired-heading-vector (list (1 / sqrt 2) (1 / sqrt 2) 0) "S6-02 identical uninformed desired heading"
+      check-vector next-heading-vector (list (cos 5) (sin 5) 0) "S6-02 identical uninformed actual heading"
+    ]
+  ]
+  print "PASS S6-02: raw/undefined means, local-only dependence and identical uninformed observations."
+end
+
+to check-adaptive-priorities-and-aggregation
+  set-adaptive-test-parameters
+  if mean-informed-normal-influence != "" or fraction-informed-normal-zero-influence != "" [
+    error "S6-03: empty denominators must be undefined."
+  ]
+  set target-direction [0 1 0]
+  ; Three local normal observations: independently expected weights 1, .5, 0.
+  foreach [0 22.5 90] [ phi ->
+    make-test-flock [[0 0 0] [0 2 0]]
+      (list [1 0 0] (list (cos phi) (sin phi) 0))
+    ask boid 0 [ set informed? true stage-flocking-step commit-movement record-flocking-diagnostics ]
+  ]
+  make-test-flock [[0 0 0]] [[1 0 0]]
+  ask boid 0 [
+    set informed? true
+    stage-flocking-step
+    check-close next-applied-directional-weight 0 "S6-03 no-memory isolation"
+    check-vector desired-heading-vector [1 0 0] "S6-03 isolated persistence"
+    commit-movement record-flocking-diagnostics
+    if memory-valid? [ error "S6-03: isolation invented memory." ]
+  ]
+  check-close total-applied-directional-weight 1.5 "S6-03 weight sum"
+  check-close informed-normal-agent-ticks 4 "S6-03 eligible denominator"
+  check-close informed-zero-influence-agent-ticks 2 "S6-03 zero numerator"
+  check-close mean-informed-normal-influence 0.375 "S6-03 mean"
+  check-close fraction-informed-normal-zero-influence 0.5 "S6-03 zero fraction"
+
+  make-test-flock [[0 0 0] [0 0.4 0]] [[1 0 0] [1 0 0]]
+  ask boid 0 [
+    set informed? true
+    stage-flocking-step
+    check-vector desired-heading-vector [0 -1 0] "S6-03 separation overrides aligned influence"
+    check-close next-applied-directional-weight 0 "S6-03 separation weight"
+    commit-movement record-flocking-diagnostics
+  ]
+  make-test-flock [[0 0 0]] [[1 0 0]]
+  ask boid 0 [
+    set informed? true
+    set memory-valid? true
+    set remembered-centre [0 2 0]
+    stage-flocking-step
+    check-vector desired-heading-vector [0 1 0] "S6-03 recovery desired heading"
+    check-vector next-heading-vector (list (cos 5) (sin 5) 0) "S6-03 recovery turn"
+    check-close next-applied-directional-weight 0 "S6-03 recovery weight"
+    commit-movement record-flocking-diagnostics
+  ]
+  make-test-flock [[0 0 0] [0 2 0]] [[1 0 0] [1 0 0]]
+  ask boid 0 [
+    set informed? true
+    stage-flocking-step
+    check-close next-applied-directional-weight 1 "S6-03 pre-emergency candidate influence"
+    check-vector desired-heading-vector (list (2 / sqrt 5) (1 / sqrt 5) 0) "S6-03 ordinary desired heading"
+    check-vector next-heading-vector (list (cos 5) (sin 5) 0) "S6-03 intended heading"
+  ]
+  add-spherical-obstacle (list (2 * cos 5) (2 * sin 5) 0) 0.05
+  prepare-avoidance-directions
+  ask boid 0 [
+    stage-flocking-step
+    if not next-obstacle-threat? [ error "S6-03: intended influence did not trigger emergency." ]
+    check-vector next-heading-vector [1 0 0] "S6-03 emergency retains safe current heading"
+    check-close next-applied-directional-weight 0 "S6-03 emergency erases influence"
+    commit-movement record-flocking-diagnostics record-obstacle-diagnostics
+  ]
+  check-close total-obstacle-threats 1 "S6-03 emergency counted separately"
+  make-test-flock [[0 0 0] [0 2 0]] [[1 0 0] [1 0 0]]
+  ask boid 0 [ stage-flocking-step commit-movement record-flocking-diagnostics ]
+  check-close observed-agent-ticks 8 "S6-03 all observations"
+  check-close informed-normal-agent-ticks 4 "S6-03 overrides and uninformed excluded"
+  check-close informed-zero-influence-agent-ticks 2 "S6-03 overrides are not eligible zeros"
+  check-close mean-informed-normal-influence 0.375 "S6-03 unchanged mean"
+  check-close fraction-informed-normal-zero-influence 0.5 "S6-03 unchanged zero fraction"
+  check-close mean-applied-directional-weight 0.1875 "S6-03 legacy all-agent mean preserved"
+
+  ; Public synchronous pipeline counts only the one informed observer.
+  setup
+  set target-direction [0 1 0]
+  make-test-flock [[0 0 0] [0 2 0]] [[1 0 0] [1 0 0]]
+  ask boid 0 [ set informed? true ]
+  go
+  check-close observed-agent-ticks 2 "S6-03 public pipeline observations"
+  check-close informed-normal-agent-ticks 1 "S6-03 public eligible denominator"
+  check-close mean-informed-normal-influence 1 "S6-03 public mean"
+  check-close fraction-informed-normal-zero-influence 0 "S6-03 measured zero fraction is numeric"
+  setup
+  check-close informed-zero-influence-agent-ticks 0 "S6-03 setup resets new counter"
+  if mean-informed-normal-influence != "" or fraction-informed-normal-zero-influence != "" [ error "S6-03: setup ratios not empty." ]
+  print "PASS S6-03: isolation, recovery, separation, emergency, public commit and analytical aggregation 1.5/4, 2/4."
+end
+
+to-report stage-6-shared-state
+  ; Exclude treatment metadata, informed flags/colours and informed denominator.
+  report (list movement-snapshot memory-snapshot staged-flocking-snapshot
+    staged-memory-snapshot staged-obstacle-snapshot
+    (remove-item 2 diagnostic-snapshot) obstacle-diagnostic-snapshot total-reconnections
+    collective-mean-heading polarization directional-error directional-error-defined?
+    largest-connected-component-size connectivity instantaneous-success?
+    consecutive-success-ticks acquisition-tick run-outcome last-evaluated-tick
+    minimum-connectivity-observed fragmentation-events fragmented-ticks previously-fragmented?)
+end
+
+to check-adaptive-pairing-and-zero-weight
+  set-verification-parameters
+  foreach ["E0" "E1"] [ layout ->
+    set environment layout
+    set strategy "baseline"
+    setup
+    let initial-state (list paired-setup-snapshot memory-snapshot obstacle-layout)
+    foreach ["baseline" "static" "adaptive"] [ treatment ->
+      set strategy treatment
+      foreach [0 0.1 1] [ proportion ->
+        set requested-informed-proportion proportion
+        setup
+        if initial-state != (list paired-setup-snapshot memory-snapshot obstacle-layout) [ error "S6-04: treatment changed paired setup." ]
+        let expected-count 0
+        if treatment != "baseline" [ set expected-count item (position proportion [0 0.1 1]) [0 3 25] ]
+        check-close informed-count expected-count "S6-04 informed count"
+        let identities map [b -> [who] of b] sort boids with [informed?]
+        if identities != sort sublist informed-identity-order 0 expected-count [ error "S6-04: wrong informed prefix." ]
+      ]
+    ]
+    set requested-informed-proportion 0.4
+    set base-influence-weight 0
+    set strategy "baseline"
+    setup
+    let expected-states []
+    repeat 30 [ go set expected-states lput stage-6-shared-state expected-states ]
+    foreach ["static" "adaptive"] [ treatment ->
+      set strategy treatment
+      setup
+      foreach expected-states [ expected ->
+        go
+        if stage-6-shared-state != expected [ error "S6-04: zero-weight shared state differs." ]
+      ]
+      if informed-normal-agent-ticks > 0 [
+        check-close mean-informed-normal-influence 0 "S6-04 zero-weight mean"
+        check-close fraction-informed-normal-zero-influence 1 "S6-04 all eligible weights zero"
+      ]
+    ]
+    set base-influence-weight 1
+  ]
+  print "PASS S6-04: all-strategy paired E0/E1 setup and exact 30-tick zero-weight shared states."
+end
+
+to check-adaptive-synchronous-replay
+  set-verification-parameters
+  set strategy "adaptive"
+  set requested-informed-proportion 0.4
+  foreach ["E0" "E1"] [ layout ->
+    set environment layout
+    setup
+    let trajectory []
+    repeat 30 [
+      let committed (list movement-snapshot memory-snapshot diagnostic-snapshot obstacle-diagnostic-snapshot informed-zero-influence-agent-ticks)
+      foreach sort boids [ b -> ask b [ stage-flocking-step ] ]
+      let staged (list staged-flocking-snapshot staged-memory-snapshot staged-obstacle-snapshot)
+      foreach reverse sort boids [ b -> ask b [ stage-flocking-step ] ]
+      if staged != (list staged-flocking-snapshot staged-memory-snapshot staged-obstacle-snapshot) [ error "S6-05: staging order changed adaptive state." ]
+      if committed != (list movement-snapshot memory-snapshot diagnostic-snapshot obstacle-diagnostic-snapshot informed-zero-influence-agent-ticks) [ error "S6-05: staging mutated committed state." ]
+      foreach sort boids [ b -> ask b [ commit-movement record-flocking-diagnostics record-obstacle-diagnostics ] ]
+      tick
+      measure-collective-state
+      update-run-status
+      set trajectory lput (list stage-6-shared-state informed-normal-agent-ticks informed-zero-influence-agent-ticks
+        mean-informed-normal-influence fraction-informed-normal-zero-influence) trajectory
+    ]
+    setup
+    random-seed 54321
+    foreach trajectory [ expected ->
+      go
+      if expected != (list stage-6-shared-state informed-normal-agent-ticks informed-zero-influence-agent-ticks
+        mean-informed-normal-influence fraction-informed-normal-zero-influence) [ error "S6-05: adaptive replay differs." ]
+    ]
+  ]
+  print "PASS S6-05: E0/E1 adaptive staging order independence and exact 30-tick replay including diagnostics."
+end
+
+to check-adaptive-settings
+  set-adaptive-test-parameters
+  foreach (list 0 -1 "invalid" false) [ invalid ->
+    set adaptive-suppression-angle invalid
+    expect-setup-error "adaptive-suppression-angle must be a positive number of degrees."
+  ]
+  ; TASK requires positive alpha, without an upper bound.
+  set adaptive-suppression-angle 360
+  setup
+  check-close adaptive-suppression-angle 360 "S6-06 positive alpha preserved"
+  set adaptive-suppression-angle 45
+  setup
+  print "PASS S6-06: nonpositive/nonnumeric alpha rejected; positive setting preserved."
+end

@@ -4,6 +4,8 @@
     <setup>setup</setup>
     <go>go</go>
     <metrics>
+      <metric>run-configuration</metric>
+      <metric>configuration-values</metric>
       <metric>count boids</metric>
       <metric>ticks</metric>
       <metric>run-strategy</metric>
@@ -27,6 +29,9 @@
       <metric>total-applied-directional-weight</metric>
       <metric>mean-applied-directional-weight</metric>
       <metric>informed-normal-agent-ticks</metric>
+      <metric>informed-zero-influence-agent-ticks</metric>
+      <metric>mean-informed-normal-influence</metric>
+      <metric>fraction-informed-normal-zero-influence</metric>
       <metric>observed-agent-ticks</metric>
       <metric>total-separation-activations</metric>
       <metric>total-personal-space-violations</metric>
@@ -57,6 +62,9 @@
       <metric>total-truncated-distance</metric>
     </metrics>
     <constants>
+      <enumeratedValueSet variable="adaptive-suppression-angle">
+        <value value="45" />
+      </enumeratedValueSet>
       <enumeratedValueSet variable="boid-count">
         <value value="25" />
       </enumeratedValueSet>

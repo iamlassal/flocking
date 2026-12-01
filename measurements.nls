@@ -1,5 +1,18 @@
 ; Measurements observe the committed population. They never steer boids.
 
+; Both ratios use informed normal-steering agent-ticks, excluding separation,
+; spatial recovery and emergency avoidance. Blank means no eligible data.
+; The existing all-agent mean in run-control.nls keeps its original meaning.
+to-report mean-informed-normal-influence
+  if informed-normal-agent-ticks = 0 [ report "" ]
+  report total-applied-directional-weight / informed-normal-agent-ticks
+end
+
+to-report fraction-informed-normal-zero-influence
+  if informed-normal-agent-ticks = 0 [ report "" ]
+  report informed-zero-influence-agent-ticks / informed-normal-agent-ticks
+end
+
 to measure-collective-state
   measure-heading-agreement
   measure-directional-error

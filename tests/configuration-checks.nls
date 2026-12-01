@@ -21,6 +21,7 @@ to check-default-configuration
     ["strategy" "static"]
     ["requested-informed-proportion" 0.1]
     ["base-influence-weight" 1.0]
+    ["adaptive-suppression-angle" 45]
     ["angle-tolerance" 10.0]
     ["minimum-polarization" 0.95]
     ["minimum-connectivity-required" 0.95]
@@ -35,7 +36,7 @@ to check-default-configuration
     ["azimuth-arc-spacing" 5.0]
     ["contact-clearance" 1e-08]
   ]
-  if length configuration-values != 30 [ error "Configuration export must name all 30 parameters." ]
+  if length configuration-values != 31 [ error "Configuration export must name all 31 parameters." ]
   foreach expected [ setting ->
     if not member? setting configuration-values [ error (word "Wrong default: " setting) ]
   ]
@@ -59,6 +60,7 @@ to select-configuration-test-values
   set strategy "baseline"
   set requested-informed-proportion 0.25
   set base-influence-weight 0
+  set adaptive-suppression-angle 60
   set angle-tolerance 0
   set minimum-polarization 0
   set minimum-connectivity-required 0

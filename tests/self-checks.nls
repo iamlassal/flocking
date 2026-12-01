@@ -19,6 +19,7 @@ to set-verification-parameters
   set strategy "static"
   set requested-informed-proportion 0.1
   set base-influence-weight 1
+  set adaptive-suppression-angle 45
   set angle-tolerance 10
   set minimum-polarization 0.95
   set minimum-connectivity-required 0.95
