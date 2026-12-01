@@ -1,7 +1,44 @@
+; Test-only settings, deliberately fixed independently of adjustable widget defaults.
+; Each suite establishes these; individual checks must call this first as well.
+; Local overrides below are restored to this fixture, never calibrated.
+to set-verification-parameters
+  set boid-count 25
+  set seed 100
+  set time-step 1
+  set desired-speed 0.1
+  set maximum-turn-rate 5
+  set lattice-spacing 1
+  set world-side-factor 10
+  set position-jitter-fraction 0.15
+  set initial-cone-half-angle 15
+  set perception-radius 3
+  set separation-radius 0.8
+  set persistence-weight 1
+  set alignment-weight 1
+  set cohesion-weight 0.5
+  set strategy "static"
+  set requested-informed-proportion 0.1
+  set base-influence-weight 1
+  set angle-tolerance 10
+  set minimum-polarization 0.95
+  set minimum-connectivity-required 0.95
+  set hold-duration 50
+  set deadline 2000
+  set environment "E0"
+  set obstacle-radius-factor 0.5
+  set obstacle-distance-factor 3
+  set lookahead-distance 3
+  set safety-margin 0.5
+  set angular-ring-spacing 5
+  set azimuth-arc-spacing 5
+  set contact-clearance 1.0E-8
+end
+
 ; Native checks: a failed check stops with a descriptive error.
 ; This suite replaces the current run, then leaves a fresh setup behind.
 
 to run-stage-1-checks
+  set-verification-parameters
   check-vector-arithmetic
   check-periodic-geometry
   check-angular-movement
@@ -12,6 +49,11 @@ to run-stage-1-checks
 end
 
 to check-vector-arithmetic
+  foreach [[0.001 0 0] [0 0.001 0] [0 0 0.001]] [ mismatch ->
+    let rejected? false
+    carefully [ check-vector mismatch [0 0 0] "deliberate mismatch" ] [ set rejected? true ]
+    if not rejected? [ error "Vector assertion accepted an unequal component." ]
+  ]
   check-vector (vector-add [1 2 3] [4 5 6]) [5 7 9] "vector addition"
   check-vector (vector-subtract [1 2 3] [4 5 6]) [-3 -3 -3] "vector subtraction"
   check-vector (vector-scale [1 2 3] 2) [2 4 6] "vector scaling"
@@ -20,6 +62,9 @@ to check-vector-arithmetic
   check-vector (mean-vector [[1 2 3] [3 4 5]]) [2 3 4] "coordinate-wise vector mean"
   check-vector (mean-vector []) [0 0 0] "empty vector mean"
   check-close (vector-length [3 4 0]) 5 "vector length"
+  check-close (angle-between [2 0 0] [1 1.7320508075688772 0]) 60 "angle of scaled vectors"
+  check-close (angle-between [1 0 0] [-1 0 0]) 180 "opposite angle"
+  check-close (angle-between [1 0 0] [1 0 0]) 0 "identical angle"
   check-vector (unit-or-zero [3 4 0]) [0.6 0.8 0] "normalization"
   check-vector (unit-or-zero [0 0 0]) [0 0 0] "zero normalization"
   check-vector (unit-or-zero [1.0E-12 0 0]) [0 0 0] "tiny vector normalization"
@@ -28,7 +73,7 @@ to check-vector-arithmetic
 end
 
 to check-periodic-geometry
-  clear-all
+  clear-simulation-state
   ; Unequal axis lengths and an off-centre origin catch accidental use of
   ; world-width for every axis, or assumptions that the bounds are symmetric.
   resize-world -2 2 -3 3 0 8
@@ -58,14 +103,14 @@ to check-angular-movement
     foreach directions [ requested-direction ->
       foreach [0 0.5 5 45 180 270] [ turn-limit ->
         let result turn-towards start-direction requested-direction turn-limit
-        check-close (vector-length result) 1 "turned heading stays unit length"
-        let expected-turn min (list turn-limit (angle-between start-direction requested-direction))
+        check-close (test-norm result) 1 "turned heading stays unit length"
+        let expected-turn min (list turn-limit (test-angle start-direction requested-direction))
         ; acos is less precise extremely close to 0 or 180 degrees.
-        if abs ((angle-between start-direction result) - expected-turn) > 0.00001 [
+        if abs ((test-angle start-direction result) - expected-turn) > 0.00001 [
           error "Turning did not follow the permitted shortest angular path."
         ]
-        let expected-remaining (angle-between start-direction requested-direction) - expected-turn
-        if abs ((angle-between result requested-direction) - expected-remaining) > 0.00001 [
+        let expected-remaining (test-angle start-direction requested-direction) - expected-turn
+        if abs ((test-angle result requested-direction) - expected-remaining) > 0.00001 [
           error "Turning did not approach the requested heading."
         ]
       ]
@@ -84,23 +129,23 @@ to check-staged-movement
   let test-boid first sort boids
   ask test-boid [
     setxyz (max-pxcor + 0.49) (max-pycor + 0.49) (max-pzcor + 0.49)
-    set heading-vector unit-or-zero [1 1 1]
+    set heading-vector (list (1 / sqrt 3) (1 / sqrt 3) (1 / sqrt 3))
     set desired-heading-vector [0 0 1]
     let old-position boid-position
     let old-heading heading-vector
     stage-movement
     check-vector boid-position old-position "staging preserves current position"
     check-vector heading-vector old-heading "staging preserves current heading"
-    check-close (vector-length (periodic-displacement old-position next-position))
+    check-close (test-periodic-distance old-position next-position)
       (desired-speed * time-step) "speed across a seam"
-    check-close (angle-between old-heading next-heading-vector)
+    check-close (test-angle old-heading next-heading-vector)
       (maximum-turn-rate * time-step) "turn rate includes timestep"
     commit-movement
     check-vector boid-position next-position "position committed"
     check-vector heading-vector next-heading-vector "heading committed"
     check-vector (list dx dy dz) heading-vector "visible orientation matches heading"
     foreach [[0 0 1] [0 0 -1] [-1 0 0] [1 -2 -3]] [ direction ->
-      set heading-vector unit-or-zero direction
+      set heading-vector map [component -> component / test-norm direction] direction
       update-visible-orientation
       check-vector (list dx dy dz) heading-vector "visible orientation at poles and below horizon"
     ]
@@ -138,7 +183,33 @@ to check-close [actual expected description]
 end
 
 to check-vector [actual expected description]
-  if vector-length (vector-subtract actual expected) > 1.0E-8 [
+  if length actual != 3 or length expected != 3 [ error (word description ": expected two 3D vectors") ]
+  ; Preserve the original Euclidean tolerance without using production geometry.
+  let squared-errors (map [[a b] -> (a - b) ^ 2] actual expected)
+  if sqrt sum squared-errors > 1.0E-8 [
     error (word description ": expected " expected ", got " actual)
   ]
+end
+
+; Independent arithmetic used only to inspect test results. atan(|a x b|, a.b)
+; measures nonzero-vector angles without production normalization/acos/clamping.
+to-report test-norm [v]
+  report sqrt sum map [component -> component ^ 2] v
+end
+
+to-report test-angle [a b]
+  let cross-x (item 1 a * item 2 b - item 2 a * item 1 b)
+  let cross-y (item 2 a * item 0 b - item 0 a * item 2 b)
+  let cross-z (item 0 a * item 1 b - item 1 a * item 0 b)
+  let cross-size sqrt (cross-x ^ 2 + cross-y ^ 2 + cross-z ^ 2)
+  let dot sum (map [[x y] -> x * y] a b)
+  report atan cross-size dot
+end
+
+; Fixture coordinates are inside the world: choose the smaller direct/seam gap.
+; This does not call the model's signed minimum-image displacement reporter.
+to-report test-periodic-distance [a b]
+  let gaps (map [[x y side] -> min (list (abs (x - y)) (side - abs (x - y)))]
+    a b (list world-width world-height world-depth))
+  report test-norm gaps
 end

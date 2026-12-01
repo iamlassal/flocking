@@ -3,6 +3,7 @@
 globals [stage-3-checks-completed?]
 
 to run-stage-3-checks
+  set-verification-parameters
   run-stage-2-checks
   check-target-direction
   check-informed-order
@@ -22,22 +23,22 @@ end
 
 to check-target-direction
   setup
-  check-close (vector-length target-direction) 1 "unit target direction"
-  check-close (angle-between initial-reference-direction target-direction) 90 "target is perpendicular to reference"
+  check-close (test-norm target-direction) 1 "unit target direction"
+  check-close (test-angle initial-reference-direction target-direction) 90 "target is perpendicular to reference"
   let first-target target-direction
   setup
   check-vector target-direction first-target "target repeats with setup seed"
 
   random-seed 13579
-  let reference unit-or-zero [1 2 3]
+  let reference (list (1 / sqrt 14) (2 / sqrt 14) (3 / sqrt 14))
   let samples n-values 4000 [sample-target-direction reference]
   foreach samples [ direction ->
-    check-close (vector-length direction) 1 "sampled target length"
-    check-close (vector-dot reference direction) 0 "sampled target perpendicularity"
+    check-close (test-norm direction) 1 "sampled target length"
+    check-close (sum (map [[a b] -> a * b] reference direction)) 0 "sampled target perpendicularity"
   ]
-  if vector-length (mean-vector samples) > 0.04 [ error "Target samples have a directional bias." ]
-  let circle-axis perpendicular-direction reference
-  let mean-square mean map [direction -> (vector-dot circle-axis direction) ^ 2] samples
+  if test-norm (map [axis -> mean map [v -> item axis v] samples] [0 1 2]) > 0.04 [ error "Target samples have a directional bias." ]
+  let circle-axis (list (2 / sqrt 5) (-1 / sqrt 5) 0)
+  let mean-square mean map [direction -> (sum (map [[a b] -> a * b] circle-axis direction)) ^ 2] samples
   if abs (mean-square - 0.5) > 0.025 [ error "Target angles are not spread evenly around the circle." ]
   setup
   print "PASS: seeded unit targets at 90 degrees and uniform circle sampling."
@@ -76,7 +77,8 @@ to check-paired-initialization
         error "Strategy or informed proportion changed the paired initial state."
       ]
       let expected-count 0
-      if strategy = "static" [ set expected-count informed-count-for-proportion boid-count proportion ]
+      ; For N=25: 25*p = 0, 0.5, 2.5, 10, 25, rounded half up.
+      if strategy = "static" [ set expected-count item (position proportion [0 0.02 0.1 0.4 1]) [0 1 3 10 25] ]
       check-close informed-count expected-count "reported informed count"
       check-close count boids with [informed?] expected-count "actual informed count"
       check-close actual-informed-proportion (expected-count / boid-count) "realized informed fraction"
@@ -124,13 +126,13 @@ to check-static-influence
   setup
   set target-direction [0 0 1]
   check-vector (normal-steering-direction [1 0 0] [0 1 0] [0 0 0] 1)
-    (unit-or-zero [1 1 1]) "influence joins the unnormalized behavioural sum"
+    (list (1 / sqrt 3) (1 / sqrt 3) (1 / sqrt 3)) "influence joins the unnormalized behavioural sum"
   make-test-flock [[0 0 0] [1 0 0]] [[1 0 0] [0 1 0]]
   ask boid 0 [
     set informed? true
     stage-flocking-step
     check-close next-applied-directional-weight 1 "static normal influence weight"
-    check-vector desired-heading-vector (unit-or-zero [1 1 1]) "informed desired direction"
+    check-vector desired-heading-vector (list (1 / sqrt 3) (1 / sqrt 3) (1 / sqrt 3)) "informed desired direction"
     record-flocking-diagnostics
   ]
   check-close total-applied-directional-weight 1 "applied influence diagnostic"
@@ -138,7 +140,7 @@ to check-static-influence
   ask boid 1 [
     stage-flocking-step
     check-close next-applied-directional-weight 0 "uninformed directional weight"
-    check-vector desired-heading-vector (unit-or-zero [1 1 0]) "uninformed normal steering unchanged"
+    check-vector desired-heading-vector (list (1 / sqrt 2) (1 / sqrt 2) 0) "uninformed normal steering unchanged"
   ]
   make-test-flock [[0 0 0] [0.4 0 0] [-0.4 0 0]] [[0 1 0] [0 0 1] [0 0 1]]
   ask boid 0 [
@@ -367,9 +369,12 @@ to check-public-success-pipeline
   initialize-run-status
   let old-polarization polarization
   go
-  let committed-headings map [current-boid -> [heading-vector] of current-boid] sort boids
-  check-vector collective-mean-heading (mean-vector committed-headings) "mean uses committed headings"
-  check-close polarization (vector-length mean-vector committed-headings) "polarization uses committed headings"
+  ; Both desired turns exceed 2.5 degrees. Each heading turns towards the other.
+  check-vector [heading-vector] of boid 0 (list (cos 2.5) (sin 2.5) 0) "first committed heading"
+  check-vector [heading-vector] of boid 1 (list (sin 2.5) (cos 2.5) 0) "second committed heading"
+  let component (cos 2.5 + sin 2.5) / 2
+  check-vector collective-mean-heading (list component component 0) "analytical post-commit mean"
+  check-close polarization ((cos 2.5 + sin 2.5) / sqrt 2) "analytical post-commit polarization"
   if polarization <= old-polarization [ error "This convergence fixture must increase agreement during go." ]
 
   ; Two isolated boids move towards each other and cross the perception
@@ -425,6 +430,8 @@ end
 
 to check-stage-3-invalid-settings
   let saved-strategy strategy
+  ; STAGE 6: replace this adaptive-rejection case with adaptive acceptance/behaviour checks.
+  ; Keep it until adaptive is implemented as a valid strategy.
   ; A native chooser rejects an unsupported value at assignment, before
   ; setup validation runs. Catch that expected error at the assignment itself.
   let rejected? false

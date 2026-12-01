@@ -1,0 +1,111 @@
+<?xml version='1.0' encoding='utf-8'?>
+<experiments>
+  <experiment name="configuration-overrides" repetitions="2" sequentialRunOrder="true" runMetricsEveryStep="false">
+    <setup>check-behaviorspace-configuration</setup>
+    <go>go</go>
+    <metrics>
+      <metric>configuration-checks-completed?</metric>
+      <metric>count boids</metric>
+      <metric>ticks</metric>
+      <metric>run-configuration</metric>
+      <metric>configuration-values</metric>
+      <metric>run-outcome</metric>
+      <metric>acquisition-tick-for-export</metric>
+      <metric>observed-agent-ticks</metric>
+    </metrics>
+    <constants>
+      <enumeratedValueSet variable="boid-count">
+        <value value="8" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="seed">
+        <value value="0" />
+        <value value="17" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="time-step">
+        <value value="0.5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="desired-speed">
+        <value value="0.2" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="maximum-turn-rate">
+        <value value="0" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="lattice-spacing">
+        <value value="1.2" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="world-side-factor">
+        <value value="12" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="position-jitter-fraction">
+        <value value="0" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="initial-cone-half-angle">
+        <value value="0" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="perception-radius">
+        <value value="2" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="separation-radius">
+        <value value="0.6" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="persistence-weight">
+        <value value="0" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="alignment-weight">
+        <value value="2" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="cohesion-weight">
+        <value value="0" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="strategy">
+        <value value="&quot;baseline&quot;" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="requested-informed-proportion">
+        <value value="0.25" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="base-influence-weight">
+        <value value="0" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="angle-tolerance">
+        <value value="0" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="minimum-polarization">
+        <value value="0" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="minimum-connectivity-required">
+        <value value="0" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="hold-duration">
+        <value value="3" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="deadline">
+        <value value="4" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="environment">
+        <value value="&quot;E1&quot;" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="obstacle-radius-factor">
+        <value value="0.4" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="obstacle-distance-factor">
+        <value value="2.5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="lookahead-distance">
+        <value value="2.5" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="safety-margin">
+        <value value="0" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="angular-ring-spacing">
+        <value value="15" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="azimuth-arc-spacing">
+        <value value="10" />
+      </enumeratedValueSet>
+      <enumeratedValueSet variable="contact-clearance">
+        <value value="0" />
+      </enumeratedValueSet>
+    </constants>
+    <exitCondition>run-outcome != "running"</exitCondition>
+  </experiment>
+</experiments>

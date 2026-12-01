@@ -1,9 +1,10 @@
 ; These checks build on the geometry checks, using small deterministic cases.
 
 to run-stage-2-checks
+  set-verification-parameters
   let saved-strategy strategy
-  set strategy "baseline"
   run-stage-1-checks
+  set strategy "baseline"
   check-world-sizing
   check-lattice-initialization
   check-heading-initialization
@@ -29,8 +30,11 @@ to check-world-sizing
   set world-side-factor 10
   set boid-count 8
   setup
-  let small-radius nominal-flock-radius
-  let small-density nominal-world-density
+  ; Sphere volume 4*pi*r^3/3 = N at unit density; world volume = (10*r)^3.
+  let small-radius (6 / pi) ^ (1 / 3)
+  let small-density pi / 750
+  check-close nominal-flock-radius small-radius "N=8 analytical radius"
+  check-close nominal-world-density small-density "analytical nominal world density"
   check-close nominal-flock-density 1 "nominal lattice density"
   check-close realized-world-side 13 "world side rounds up to odd length"
   check-close realized-world-density (8 / (13 ^ 3)) "realized density"
@@ -57,14 +61,16 @@ to check-lattice-initialization
     check-close count boids population "exact lattice population"
     let sites map [current-boid -> [initial-lattice-position] of current-boid] sort boids
     check-close length remove-duplicates sites population "unique lattice sites"
-    check-vector mean-vector sites [0 0 0] "centred lattice before jitter"
+    check-vector (map [axis -> mean map [site -> item axis site] sites] [0 1 2]) [0 0 0] "centred lattice before jitter"
+    let expected-envelope (max map [site -> test-norm site] sites) + 0.15
+    check-close initial-envelope-radius expected-envelope "analytical jitter envelope"
     foreach sort boids [ current-boid ->
       ask current-boid [
-        let jitter-distance vector-length (vector-subtract boid-position initial-lattice-position)
-        if jitter-distance > position-jitter-fraction * lattice-spacing + numerical-tolerance [
+        let jitter-distance test-norm (map [[a b] -> a - b] boid-position initial-lattice-position)
+        if jitter-distance > position-jitter-fraction * lattice-spacing + 1.0E-10 [
           error "Position jitter exceeded its total 3D bound."
         ]
-        if vector-length boid-position > initial-envelope-radius + numerical-tolerance [
+        if test-norm boid-position > expected-envelope + 1.0E-10 [
           error "An initial position escaped its declared envelope."
         ]
       ]
@@ -92,11 +98,11 @@ end
 
 to check-heading-initialization
   setup
-  check-close (vector-length initial-reference-direction) 1 "reference direction has unit length"
+  check-close (test-norm initial-reference-direction) 1 "reference direction has unit length"
   foreach sort boids [ current-boid ->
     ask current-boid [
-      check-close (vector-length heading-vector) 1 "initial heading has unit length"
-      if angle-between heading-vector initial-reference-direction > initial-cone-half-angle + 0.00001 [
+      check-close (test-norm heading-vector) 1 "initial heading has unit length"
+      if test-angle heading-vector initial-reference-direction > initial-cone-half-angle + 0.00001 [
         error "An initial heading escaped its cone."
       ]
     ]
@@ -105,20 +111,21 @@ to check-heading-initialization
   ; or a uniform cone angle would give different distributions.
   random-seed 24680
   let sphere-samples n-values 4000 [sample-sphere-direction]
-  if vector-length (mean-vector sphere-samples) > 0.04 [ error "Sphere samples have a directional bias." ]
+  if test-norm (map [axis -> mean map [v -> item axis v] sphere-samples] [0 1 2]) > 0.04 [ error "Sphere samples have a directional bias." ]
   foreach [0 1 2] [ coordinate-index ->
     let mean-square mean map [direction -> (item coordinate-index direction) ^ 2] sphere-samples
     if abs (mean-square - 1 / 3) > 0.025 [ error "Sphere samples are not distributed evenly across axes." ]
   ]
-  let reference unit-or-zero [1 2 3]
+  let reference (list (1 / sqrt 14) (2 / sqrt 14) (3 / sqrt 14))
   let cone-samples n-values 4000 [sample-cone-direction reference 15]
-  let forward-components map [direction -> vector-dot direction reference] cone-samples
-  if min forward-components < cos 15 - numerical-tolerance [ error "Cone samples exceeded 15 degrees." ]
+  let forward-components map [direction -> sum (map [[a b] -> a * b] direction reference)] cone-samples
+  if min forward-components < cos 15 - 1.0E-10 [ error "Cone samples exceeded 15 degrees." ]
   if abs (mean forward-components - (1 + cos 15) / 2) > 0.001 [
     error "Cone samples do not have the expected uniform solid-angle mean."
   ]
-  let expected-mean vector-scale reference ((1 + cos 15) / 2)
-  if vector-length (vector-subtract mean-vector cone-samples expected-mean) > 0.01 [
+  let expected-mean map [component -> component * (1 + cos 15) / 2] reference
+  let sampled-mean map [axis -> mean map [v -> item axis v] cone-samples] [0 1 2]
+  if test-norm (map [[a b] -> a - b] sampled-mean expected-mean) > 0.01 [
     error "Cone azimuth sampling has a directional bias."
   ]
   check-vector (sample-cone-direction reference 0) reference "zero-width cone"
@@ -157,7 +164,7 @@ to check-neighbour-symmetry-and-distance
       let origin boid-position
       let other-boids sort other boids
       let expected-neighbours filter [neighbour ->
-        vector-length (periodic-displacement origin [boid-position] of neighbour) <= perception-radius
+        test-periodic-distance origin [boid-position] of neighbour <= perception-radius
       ] other-boids
       if perceived-neighbours != expected-neighbours [
         error "Native perception disagrees with explicit minimum-image distances."
@@ -210,7 +217,7 @@ to check-weighted-separation
   let offsets [[0.2 0 0] [0 0.6 0] [0.8 0 0] [1 0 0]]
   let close-offsets personal-space-displacements offsets
   if close-offsets != [[0.2 0 0] [0 0.6 0]] [ error "Separation must exclude its exact boundary." ]
-  check-vector (separation-direction close-offsets) (unit-or-zero [-3 -1 0]) "distance-weighted separation"
+  check-vector (separation-direction close-offsets) (list (-3 / sqrt 10) (-1 / sqrt 10) 0) "distance-weighted separation"
   check-vector (separation-direction [[0.4 0 0] [-0.4 0 0]]) [0 0 0] "separation cancellation"
   check-vector (separation-direction [[0 0 0]]) [0 0 0] "coincident separation is undefined"
   check-vector (separation-direction [[0 0 0] [0.4 0 0]]) [-1 0 0] "coincidence does not hide other close neighbours"
@@ -227,7 +234,7 @@ to check-normal-steering
   set alignment-weight 2
   set cohesion-weight 3
   check-vector (normal-steering-direction [1 0 0] [0 0.2 0] [0 0 20] 0)
-    (unit-or-zero [1 2 3]) "each behaviour normalized before weighting"
+    (list (1 / sqrt 14) (2 / sqrt 14) (3 / sqrt 14)) "each behaviour normalized before weighting"
   check-vector (normal-steering-direction [1 0 0] [0 0 0] [0 0 0] 0)
     [1 0 0] "isolated normal steering uses persistence"
   set persistence-weight 0
@@ -264,9 +271,9 @@ to check-separation-priority
   make-test-flock [[0 0 0] [0.2 0 0] [0 0.6 0]] [[0 0 1] [0 1 0] [0 1 0]]
   ask boid 0 [
     stage-flocking-step
-    check-vector desired-heading-vector (unit-or-zero [-3 -1 0]) "separation overrides normal steering"
+    check-vector desired-heading-vector (list (-3 / sqrt 10) (-1 / sqrt 10) 0) "separation overrides normal steering"
     check-close next-personal-space-count 2 "personal-space violations count neighbours"
-    check-close (angle-between heading-vector next-heading-vector) 5 "weighted separation uses the usual turn bound"
+    check-close (test-angle heading-vector next-heading-vector) 5 "weighted separation uses the usual turn bound"
   ]
   ; The separation sum is zero, while normal alignment would turn north.
   make-test-flock [[0 0 0] [0.4 0 0] [-0.4 0 0]] [[1 0 0] [0 1 0] [0 1 0]]
@@ -370,10 +377,10 @@ to check-flocking-movement-bounds [previous-state]
     ask current-boid [
       let old-position item 1 old-state
       let old-heading item 2 old-state
-      check-close (vector-length heading-vector) 1 "flocking heading normalization"
-      check-close (vector-length (periodic-displacement old-position boid-position))
+      check-close (test-norm heading-vector) 1 "flocking heading normalization"
+      check-close (test-periodic-distance old-position boid-position)
         (desired-speed * time-step) "flocking keeps desired speed"
-      if angle-between old-heading heading-vector > maximum-turn-rate * time-step + 0.00001 [
+      if test-angle old-heading heading-vector > maximum-turn-rate * time-step + 0.00001 [
         error "Flocking exceeded the angular movement bound."
       ]
     ]
@@ -422,7 +429,7 @@ to make-test-flock [positions headings]
   (foreach sort boids positions headings [ [current-boid coordinates direction] ->
     ask current-boid [
       setxyz (item 0 coordinates) (item 1 coordinates) (item 2 coordinates)
-      set heading-vector unit-or-zero direction
+      set heading-vector map [component -> component / test-norm direction] direction
       set informed? false
       initialize-obstacle-diagnostics
       initialize-neighbour-memory

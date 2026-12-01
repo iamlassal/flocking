@@ -1,6 +1,7 @@
 globals [stage-4-checks-completed? stage-4-regression-completed?]
 
 to run-stage-4-checks
+  set-verification-parameters
   let saved-environment environment
   set environment "E0"
   run-stage-3-checks
@@ -28,17 +29,17 @@ to check-avoidance-sampling
   let directions angular-ring-directions 30 30
   if first directions != [0 0 1] or last directions != [0 0 -1] [ error "Angular sampling omitted forward-axis or antipodal directions." ]
   let previous-angle 0
-  let forward-axis unit-or-zero [1 2 3]
-  let first-side perpendicular-direction forward-axis
-  let second-side vector-cross forward-axis first-side
+  let forward-axis (list (1 / sqrt 14) (2 / sqrt 14) (3 / sqrt 14))
+  let first-side (list (13 / sqrt 182) (-2 / sqrt 182) (-3 / sqrt 182))
+  let second-side (list 0 (3 / sqrt 13) (-2 / sqrt 13))
   foreach directions [ direction ->
-    check-close (vector-length direction) 1 "local candidate normalization"
-    let deviation angle-between [0 0 1] direction
+    check-close (test-norm direction) 1 "local candidate normalization"
+    let deviation test-angle [0 0 1] direction
     if deviation < previous-angle - 0.00001 [ error "Angular rings are not ordered by increasing deviation." ]
     set previous-angle deviation
     let transformed local-direction-in-world direction forward-axis first-side second-side
-    check-close (vector-length transformed) 1 "world candidate normalization"
-    if abs ((angle-between forward-axis transformed) - deviation) > 0.00001 [ error "Frame transformation changed candidate angle." ]
+    check-close (test-norm transformed) 1 "world candidate normalization"
+    if abs ((test-angle forward-axis transformed) - deviation) > 0.00001 [ error "Frame transformation changed candidate angle." ]
   ]
   prepare-avoidance-directions
   let first-preparation reachable-avoidance-directions
@@ -47,7 +48,7 @@ to check-avoidance-sampling
   let keys map [direction -> map [component -> precision component 12] direction] reachable-avoidance-directions
   if length keys != length remove-duplicates keys [ error "Reachable candidate deduplication failed." ]
   foreach reachable-avoidance-directions [ direction ->
-    if angle-between [0 0 1] direction > maximum-turn-rate * time-step + 0.00001 [ error "A candidate exceeds the angular limit." ]
+    if test-angle [0 0 1] direction > maximum-turn-rate * time-step + 0.00001 [ error "A candidate exceeds the angular limit." ]
   ]
   print (word "PASS: deterministic angular rings and reachable sampling (" length local-avoidance-directions
     " full, " length reachable-avoidance-directions " distinct reachable directions).")
@@ -68,7 +69,7 @@ to check-predictive-detection
   check-close (predictive-contact-distance [2.75 0 0] [1 0 0]) 0 "inward safety-shell threat"
   ; A desired direction beyond the turn limit is unsafe, but the reachable
   ; intended heading can be safe. Detection must use that intended heading.
-  let intended turn-towards [0 1 0] [1 0 0] 5
+  let intended (list (sin 5) (cos 5) 0)
   if predictive-contact-distance [0 0 0] intended != false [ error "Prediction did not distinguish reachable and desired headings." ]
   set lookahead-distance saved-lookahead
   set safety-margin saved-margin
@@ -92,14 +93,14 @@ to check-obstacle-layouts
     if layout-name = "E3" [ set expected-count 3 ]
     check-close count obstacles expected-count "environment obstacle count"
     foreach sort obstacles [ sphere ->
-      check-close [sphere-radius] of sphere (obstacle-radius-factor * nominal-flock-radius) "scaled obstacle radius"
-      check-close (vector-length [sphere-centre] of sphere) (obstacle-distance-factor * nominal-flock-radius) "scaled centre distance"
+      check-close [sphere-radius] of sphere (0.5 * (75 / (4 * pi)) ^ (1 / 3)) "scaled obstacle radius"
+      check-close (test-norm [sphere-centre] of sphere) (3 * (75 / (4 * pi)) ^ (1 / 3)) "scaled centre distance"
     ]
-    if layout-name = "E1" [ check-vector (unit-or-zero [sphere-centre] of first sort obstacles) initial-reference-direction "E1 orientation" ]
-    if layout-name = "E2" [ check-vector (unit-or-zero [sphere-centre] of first sort obstacles) target-direction "E2 orientation" ]
+    if layout-name = "E1" [ check-vector (map [component -> component / (3 * (75 / (4 * pi)) ^ (1 / 3))] [sphere-centre] of first sort obstacles) initial-reference-direction "E1 orientation" ]
+    if layout-name = "E2" [ check-vector (map [component -> component / (3 * (75 / (4 * pi)) ^ (1 / 3))] [sphere-centre] of first sort obstacles) target-direction "E2 orientation" ]
     if layout-name = "E3" [
       let middle-sphere item 1 sort obstacles
-      check-close (angle-between [sphere-centre] of middle-sphere initial-reference-direction) 45 "E3 intermediate orientation"
+      check-close (test-angle [sphere-centre] of middle-sphere initial-reference-direction) 45 "E3 intermediate orientation"
     ]
     let layout obstacle-layout
     set strategy "baseline"
@@ -163,7 +164,7 @@ to check-periodic-obstacle-geometry
   check-close (obstacle-contact-distance [1 0 0] [1 0 0] 30 0) 9 "outward contact still checks later periodic images"
   ask obstacles [ die ]
   add-spherical-obstacle [-5 -3 -4] 0.25
-  check-close (obstacle-contact-distance [5 3 4] (unit-or-zero [1 1 1]) 3 0)
+  check-close (obstacle-contact-distance [5 3 4] (list (1 / sqrt 3) (1 / sqrt 3) (1 / sqrt 3)) 3 0)
     (sqrt 3 - 0.25) "simultaneous crossing of three unequal seams"
   setup
   print "PASS: seam crossings, non-nearest periodic images, unequal world lengths and multiple spheres."
@@ -193,8 +194,8 @@ to check-avoidance-selection
   clear-turtles
   prepare-avoidance-directions
   let current-direction [1 0 0]
-  let intended turn-towards current-direction [0 1 0] 5
-  add-spherical-obstacle (vector-scale intended 2) 0.05
+  let intended (list (cos 5) (sin 5) 0)
+  add-spherical-obstacle (list (2 * cos 5) (2 * sin 5) 0) 0.05
   if predictive-contact-distance [0 0 0] intended = false [ error "Steering-induced threat fixture is not blocked." ]
   let choice avoidance-choice [0 0 0] current-direction intended
   check-vector (first choice) current-direction "safe current heading wins over steering-induced threat"
@@ -209,28 +210,25 @@ to check-avoidance-selection
   repeat 3 [
     if avoidance-choice [0 0 0] current-direction current-direction != first-choice [ error "Avoidance tie-breaking changed." ]
   ]
-  add-spherical-obstacle (vector-scale intended 2.5) 0.1
+  add-spherical-obstacle (list (2.5 * cos 5) (2.5 * sin 5) 0) 0.1
   set choice avoidance-choice [0 0 0] current-direction current-direction
   if last choice or predictive-contact-distance [0 0 0] first choice != false [ error "Selection did not check every obstacle." ]
+  ; Seven samples on the first ring. Azimuth zero is blocked by the second
+  ; sphere; azimuth 360/7 clears both (transverse gaps exceed radius 0.1).
+  check-vector first choice (list (cos 5) (sin 5 * cos (360 / 7)) (sin 5 * sin (360 / 7)))
+    "analytical first safe azimuth with two obstacles"
 
   ask obstacles [ die ]
   add-spherical-obstacle [2 0 0] 1
   set choice avoidance-choice [0 0 0] current-direction current-direction
   if not last choice [ error "A fully blocked reachable cone must use fallback." ]
-  let selected-distance predictive-contact-distance [0 0 0] first choice
-  let selected-angle angle-between current-direction first choice
-  if selected-distance <= predictive-contact-distance [0 0 0] current-direction [ error "Fallback failed to improve over straight-ahead contact." ]
-  ; Independently enumerate the full, unclipped sample set and turn each
-  ; WORLD direction. This checks the cached local clipping and fallback score.
-  foreach local-avoidance-directions [ local-direction ->
-    let candidate turn-towards current-direction
-      (local-direction-in-world local-direction current-direction [0 1 0] [0 0 1]) 5
-    let contact predictive-contact-distance [0 0 0] candidate
-    if contact = false [ error "Fallback fixture unexpectedly has a safe candidate." ]
-    if contact > selected-distance + 0.00000001 [ error "Fallback missed a farther collision distance." ]
-    if abs (contact - selected-distance) < numerical-tolerance and
-      angle-between current-direction candidate < selected-angle - 0.00001 [ error "Fallback missed a smaller-angle tie." ]
-  ]
+  ; For centre (2,0,0), radius 1, solve |t*u - centre|^2 = 1:
+  ; t(theta) = 2*cos(theta) - sqrt(1 - 4*sin(theta)^2).
+  ; On 0..5 degrees all rays hit, and t increases with theta. All 5-degree
+  ; azimuths tie; the first (+y) must win. This covers the whole reachable cone.
+  check-vector first choice (list (cos 5) (sin 5) 0) "analytical fallback and stable azimuth tie"
+  check-close (predictive-contact-distance [0 0 0] first choice)
+    (2 * cos 5 - sqrt (1 - 4 * (sin 5) ^ 2)) "analytical maximum fallback contact"
   ; Place the best reachable direction between azimuth samples. The intended
   ; heading must still be considered rather than discarded by the ring grid.
   ask obstacles [ die ]
@@ -310,7 +308,7 @@ to check-physical-truncation
     stage-flocking-step
     if next-obstacle-threat? [ error "The distant sphere should be outside this short lookahead." ]
     if not next-collision-truncation? [ error "Fast movement tunneled through a sphere." ]
-    check-close next-travel-distance (2 - contact-clearance) "physical first-contact truncation"
+    check-close next-travel-distance (2 - 1.0E-8) "physical first-contact truncation"
     check-vector next-heading-vector heading-vector "collision preserves heading"
   ]
   go
@@ -339,7 +337,7 @@ to check-physical-truncation
   add-spherical-obstacle [-5 0 0] 0.25
   ask boid 0 [
     stage-flocking-step
-    check-close next-travel-distance (0.75 - contact-clearance) "physical contact across seam"
+    check-close next-travel-distance (0.75 - 1.0E-8) "physical contact across seam"
     commit-movement
   ]
   assert-no-obstacle-penetration
@@ -368,8 +366,8 @@ end
 to assert-no-obstacle-penetration
   foreach sort boids [ current-boid ->
     foreach sort obstacles [ sphere ->
-      let centre-distance vector-length (periodic-displacement [boid-position] of current-boid [sphere-centre] of sphere)
-      if centre-distance < [sphere-radius] of sphere - numerical-tolerance [ error "A boid penetrated a physical sphere." ]
+      let centre-distance test-periodic-distance [boid-position] of current-boid [sphere-centre] of sphere
+      if centre-distance < [sphere-radius] of sphere - 1.0E-10 [ error "A boid penetrated a physical sphere." ]
     ]
   ]
 end
@@ -415,7 +413,7 @@ to check-obstructed-synchronous-pipeline
     assert-no-obstacle-penetration
     check-close count boids boid-count "obstructed run population"
     (foreach old-headings sort boids [ [old-heading current-boid] ->
-      if angle-between old-heading [heading-vector] of current-boid > maximum-turn-rate * time-step + 0.00001 [ error "Avoidance exceeded the turning rate." ]
+      if test-angle old-heading [heading-vector] of current-boid > maximum-turn-rate * time-step + 0.00001 [ error "Avoidance exceeded the turning rate." ]
     ])
   ]
   let first-run (list movement-snapshot diagnostic-snapshot obstacle-diagnostic-snapshot polarization connectivity run-outcome)

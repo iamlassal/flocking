@@ -1,0 +1,132 @@
+globals [configuration-checks-completed?]
+
+; Frozen pre-change defaults, independent of restore-default-configuration.
+; Also called immediately after an actual GUI open, without calling startup here.
+to check-default-configuration
+  let expected [
+    ["seed" 100.0]
+    ["boid-count" 100.0]
+    ["time-step" 1.0]
+    ["desired-speed" 0.1]
+    ["maximum-turn-rate" 5.0]
+    ["lattice-spacing" 1.0]
+    ["world-side-factor" 10.0]
+    ["position-jitter-fraction" 0.15]
+    ["perception-radius" 3.0]
+    ["initial-cone-half-angle" 15.0]
+    ["separation-radius" 0.8]
+    ["persistence-weight" 1.0]
+    ["alignment-weight" 1.0]
+    ["cohesion-weight" 0.5]
+    ["strategy" "static"]
+    ["requested-informed-proportion" 0.1]
+    ["base-influence-weight" 1.0]
+    ["angle-tolerance" 10.0]
+    ["minimum-polarization" 0.95]
+    ["minimum-connectivity-required" 0.95]
+    ["hold-duration" 50.0]
+    ["deadline" 2000.0]
+    ["environment" "E0"]
+    ["obstacle-radius-factor" 0.5]
+    ["obstacle-distance-factor" 3.0]
+    ["lookahead-distance" 3.0]
+    ["safety-margin" 0.5]
+    ["angular-ring-spacing" 5.0]
+    ["azimuth-arc-spacing" 5.0]
+    ["contact-clearance" 1e-08]
+  ]
+  if length configuration-values != 30 [ error "Configuration export must name all 30 parameters." ]
+  foreach expected [ setting ->
+    if not member? setting configuration-values [ error (word "Wrong default: " setting) ]
+  ]
+end
+
+to select-configuration-test-values
+  set boid-count 8
+  set seed 17
+  set time-step 0.5
+  set desired-speed 0.2
+  set maximum-turn-rate 0
+  set lattice-spacing 1.2
+  set world-side-factor 12
+  set position-jitter-fraction 0
+  set initial-cone-half-angle 0
+  set perception-radius 2
+  set separation-radius 0.6
+  set persistence-weight 0
+  set alignment-weight 2
+  set cohesion-weight 0
+  set strategy "baseline"
+  set requested-informed-proportion 0.25
+  set base-influence-weight 0
+  set angle-tolerance 0
+  set minimum-polarization 0
+  set minimum-connectivity-required 0
+  set hold-duration 3
+  set deadline 4
+  set environment "E1"
+  set obstacle-radius-factor 0.4
+  set obstacle-distance-factor 2.5
+  set lookahead-distance 2.5
+  set safety-margin 0
+  set angular-ring-spacing 15
+  set azimuth-arc-spacing 10
+  set contact-clearance 0
+end
+
+to run-configuration-checks
+  restore-default-configuration
+  check-default-configuration
+  setup
+  go
+  select-configuration-test-values
+  let selected configuration-values
+  setup
+  if configuration-values != selected or run-configuration != selected [ error "First setup overwrote selected settings." ]
+  let initial-state movement-snapshot
+  repeat 2 [ go ]
+  setup
+  if configuration-values != selected or run-configuration != selected [ error "Repeated setup overwrote selected settings." ]
+  if movement-snapshot != initial-state [ error "Repeated setup did not reproduce seeded initialization." ]
+  if ticks != 0 or observed-agent-ticks != 0 or total-obstacle-threats != 0 [ error "Repeated setup did not reset simulation state." ]
+  restore-default-configuration
+  check-default-configuration
+  if run-configuration != selected [ error "Restoring settings rewrote the existing run's configuration record." ]
+  setup
+  if run-configuration != configuration-values [ error "Setup did not capture restored defaults." ]
+  ; Raw clearing deliberately destroys code globals. Recovery is explicit:
+  ; no zero-valued parameter is interpreted as an initialization sentinel.
+  clear-globals
+  if time-step != 0 or hold-duration != 0 [ error "Raw clear-globals test did not clear code globals." ]
+  restore-default-configuration
+  setup
+  check-default-configuration
+  clear-all
+  restore-default-configuration
+  setup
+  check-default-configuration
+  set configuration-checks-completed? true
+  print "PASS configuration lifecycle: exact defaults, changed settings and zeros, repeat setup, explicit restoration, raw clear-globals and clear-all recovery."
+end
+
+to check-behaviorspace-configuration
+  ; BehaviorSpace has already assigned the complete fixture. Do not initialize
+  ; defaults here: that would conceal the very precedence bug being checked.
+  let assigned configuration-values
+  setup
+  if configuration-values != assigned or run-configuration != assigned [ error "BehaviorSpace assignments were overwritten by setup." ]
+  repeat 2 [ go ]
+  setup
+  if configuration-values != assigned or run-configuration != assigned [ error "Repeated setup lost BehaviorSpace assignments." ]
+  foreach (list position-jitter-fraction initial-cone-half-angle maximum-turn-rate
+    persistence-weight cohesion-weight base-influence-weight safety-margin contact-clearance
+    angle-tolerance minimum-polarization minimum-connectivity-required) [ value ->
+    if value != 0 [ error "An explicit valid zero was replaced." ]
+  ]
+  check-close time-step 0.5 "nondefault time-step"
+  check-close desired-speed 0.2 "nondefault speed"
+  check-close deadline 4 "nondefault deadline"
+  if ticks != 0 or observed-agent-ticks != 0 [ error "BehaviorSpace repeat setup did not clear state." ]
+  set configuration-checks-completed? true
+  print (word "PASS BehaviorSpace configuration: run " behaviorspace-run-number ", seed " seed ", all assigned settings and eleven valid zeros preserved across two setups.")
+end

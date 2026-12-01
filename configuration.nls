@@ -1,0 +1,156 @@
+; Controlled settings are native globals: BehaviorSpace can assign each by name.
+; The six research controls remain widget globals and are not redeclared here.
+globals [
+  ; World and initialization
+  lattice-spacing           ; Lattice-site separation, world distance units.
+  world-side-factor         ; Requested world side / nominal flock radius, ratio.
+  position-jitter-fraction   ; Maximum total position jitter / lattice spacing, ratio.
+  initial-cone-half-angle    ; Initial heading cone half-angle, degrees.
+  ; Movement
+  time-step                 ; Simulated time units per tick.
+  desired-speed             ; World distance units per simulated time unit.
+  maximum-turn-rate         ; Degrees per simulated time unit.
+  ; Perception and flocking
+  perception-radius         ; Inclusive neighbour distance, world units.
+  separation-radius         ; Strict personal-space distance, world units.
+  persistence-weight        ; Current-heading contribution, dimensionless.
+  alignment-weight          ; Neighbour-heading contribution, dimensionless.
+  cohesion-weight           ; Local-centre contribution, dimensionless.
+  ; Directional influence: strategy, requested-informed-proportion and
+  ; base-influence-weight remain interface controls; defaults are below.
+  ; Obstacles and avoidance
+  obstacle-radius-factor    ; Physical sphere radius / nominal flock radius, ratio.
+  obstacle-distance-factor  ; Sphere-centre distance / nominal flock radius, ratio.
+  lookahead-distance        ; Predictive segment length, world units.
+  safety-margin             ; Expansion of physical sphere radius, world units.
+  angular-ring-spacing      ; Angular spacing between candidate rings, degrees.
+  azimuth-arc-spacing       ; Approximate along-ring angular sample spacing, degrees.
+  contact-clearance         ; Distance withheld before physical contact, world units.
+  ; Experimental success criteria
+  angle-tolerance           ; Maximum collective target error, degrees.
+  minimum-polarization      ; Minimum heading agreement, fraction in [0, 1].
+  minimum-connectivity-required ; Minimum largest-component fraction in [0, 1].
+  hold-duration             ; Required consecutive successful completed ticks.
+  deadline                  ; Last completed tick at which success may finish.
+
+  run-configuration         ; Named parameter values captured by setup for export.
+]
+
+; NetLogo calls startup on interactive open, not in headless/parallel BehaviorSpace.
+; Headless experiments must supply every controlled parameter explicitly.
+; setup never guesses whether a zero means missing or deliberately selected.
+to startup
+  restore-default-configuration
+end
+
+to restore-default-configuration
+  ; World and initialization
+  set boid-count 100                   ; Number of boids (interface control).
+  set seed 100                         ; Signed 32-bit setup seed (interface control).
+  set lattice-spacing 1
+  set world-side-factor 10
+  set position-jitter-fraction 0.15
+  set initial-cone-half-angle 15
+  ; Movement
+  set time-step 1
+  set desired-speed 0.1
+  set maximum-turn-rate 5
+  ; Perception and flocking
+  set perception-radius 3
+  set separation-radius 0.8
+  set persistence-weight 1
+  set alignment-weight 1
+  set cohesion-weight 0.5
+  ; Directional influence (interface controls)
+  set strategy "static"                ; baseline or static; adaptive is not implemented.
+  set requested-informed-proportion 0.1 ; Requested informed fraction in [0, 1].
+  set base-influence-weight 1           ; Static target contribution, dimensionless.
+  ; Obstacles and avoidance
+  set environment "E0"                 ; E0–E3 deterministic layout (interface control).
+  set obstacle-radius-factor 0.5
+  set obstacle-distance-factor 3
+  set lookahead-distance 3
+  set safety-margin 0.5
+  set angular-ring-spacing 5
+  set azimuth-arc-spacing 5
+  set contact-clearance 1.0E-8
+  ; Experimental success criteria
+  set angle-tolerance 10
+  set minimum-polarization 0.95
+  set minimum-connectivity-required 0.95
+  set hold-duration 50
+  set deadline 2000
+end
+
+; Preserve settings in local lists while clear-all resets all simulation globals.
+; Widget globals survive clear-all natively. These lists cover the 24 code globals.
+; Use this instead of raw clear-all when keeping the selected configuration.
+to clear-simulation-state
+  let world-settings (list lattice-spacing world-side-factor position-jitter-fraction initial-cone-half-angle)
+  let movement-settings (list time-step desired-speed maximum-turn-rate)
+  let flocking-settings (list perception-radius separation-radius persistence-weight alignment-weight cohesion-weight)
+  let obstacle-settings (list obstacle-radius-factor obstacle-distance-factor lookahead-distance
+    safety-margin angular-ring-spacing azimuth-arc-spacing contact-clearance)
+  let success-settings (list angle-tolerance minimum-polarization minimum-connectivity-required hold-duration deadline)
+  clear-all
+  set lattice-spacing item 0 world-settings
+  set world-side-factor item 1 world-settings
+  set position-jitter-fraction item 2 world-settings
+  set initial-cone-half-angle item 3 world-settings
+  set time-step item 0 movement-settings
+  set desired-speed item 1 movement-settings
+  set maximum-turn-rate item 2 movement-settings
+  set perception-radius item 0 flocking-settings
+  set separation-radius item 1 flocking-settings
+  set persistence-weight item 2 flocking-settings
+  set alignment-weight item 3 flocking-settings
+  set cohesion-weight item 4 flocking-settings
+  set obstacle-radius-factor item 0 obstacle-settings
+  set obstacle-distance-factor item 1 obstacle-settings
+  set lookahead-distance item 2 obstacle-settings
+  set safety-margin item 3 obstacle-settings
+  set angular-ring-spacing item 4 obstacle-settings
+  set azimuth-arc-spacing item 5 obstacle-settings
+  set contact-clearance item 6 obstacle-settings
+  set angle-tolerance item 0 success-settings
+  set minimum-polarization item 1 success-settings
+  set minimum-connectivity-required item 2 success-settings
+  set hold-duration item 3 success-settings
+  set deadline item 4 success-settings
+end
+
+; Export actual values as named pairs, including settings absent from an XML table.
+; Compare with run-configuration to detect differences from setup-time settings.
+to-report configuration-values
+  report (list
+    (list "boid-count" boid-count)
+    (list "seed" seed)
+    (list "lattice-spacing" lattice-spacing)
+    (list "world-side-factor" world-side-factor)
+    (list "position-jitter-fraction" position-jitter-fraction)
+    (list "initial-cone-half-angle" initial-cone-half-angle)
+    (list "time-step" time-step)
+    (list "desired-speed" desired-speed)
+    (list "maximum-turn-rate" maximum-turn-rate)
+    (list "perception-radius" perception-radius)
+    (list "separation-radius" separation-radius)
+    (list "persistence-weight" persistence-weight)
+    (list "alignment-weight" alignment-weight)
+    (list "cohesion-weight" cohesion-weight)
+    (list "strategy" strategy)
+    (list "requested-informed-proportion" requested-informed-proportion)
+    (list "base-influence-weight" base-influence-weight)
+    (list "environment" environment)
+    (list "obstacle-radius-factor" obstacle-radius-factor)
+    (list "obstacle-distance-factor" obstacle-distance-factor)
+    (list "lookahead-distance" lookahead-distance)
+    (list "safety-margin" safety-margin)
+    (list "angular-ring-spacing" angular-ring-spacing)
+    (list "azimuth-arc-spacing" azimuth-arc-spacing)
+    (list "contact-clearance" contact-clearance)
+    (list "angle-tolerance" angle-tolerance)
+    (list "minimum-polarization" minimum-polarization)
+    (list "minimum-connectivity-required" minimum-connectivity-required)
+    (list "hold-duration" hold-duration)
+    (list "deadline" deadline))
+end
