@@ -8,6 +8,8 @@
   "recovery.nls"
   "influence.nls"
   "measurements.nls"
+  "visualization.nls"
+  "tests/visualization-checks.nls"
   "run-control.nls"
   "obstacles.nls"
   "obstacle-geometry.nls"
@@ -156,6 +158,7 @@ to setup
   foreach sort boids [ current-boid -> ask current-boid [ commit-neighbour-memory ] ]
   measure-collective-state
   initialize-run-status
+  update-direction-visualization
 end
 
 to validate-settings
@@ -196,6 +199,7 @@ to go
   tick
   measure-collective-state
   update-run-status
+  update-direction-visualization
 end
 
 to stage-movement
@@ -219,17 +223,10 @@ to-report boid-position
 end
 
 to update-visible-orientation
-  ; Movement uses the vector. Heading and pitch only orient the visible
-  ; turtle: NetLogo's heading 0 points along +y, and positive pitch is up.
-  let horizontal-length sqrt ((item 0 heading-vector) ^ 2 + (item 1 heading-vector) ^ 2)
-  if horizontal-length > numerical-tolerance [
-    set heading atan (item 0 heading-vector) (item 1 heading-vector)
-  ]
-  set pitch atan (item 2 heading-vector) horizontal-length
-  set roll 0
+  orient-to-vector heading-vector
 end]]></code>
   <widgets>
-    <view3d wrappingAllowedZ="true" x="0" wrappingAllowedX="true" y="0" minPycor="-16" height="434" showTickCounter="true" patchSize="13.0" fontSize="10" wrappingAllowedY="true" width="434" tickCounterLabel="ticks" maxPycor="16" updateMode="0" frameRate="30.0" maxPzcor="16" maxPxcor="16" minPxcor="-16" minPzcor="-16"></view3d>
+    <view3d wrappingAllowedZ="true" x="0" wrappingAllowedX="true" y="0" minPycor="-14" height="377" showTickCounter="true" patchSize="13.0" fontSize="10" wrappingAllowedY="true" width="377" tickCounterLabel="ticks" maxPycor="14" updateMode="0" frameRate="30.0" maxPzcor="14" maxPxcor="14" minPxcor="-14" minPzcor="-14"></view3d>
     <button x="115" y="205" height="40" disableUntilTicks="true" forever="false" kind="Observer" width="100" display="step">go</button>
     <button x="5" y="205" height="40" disableUntilTicks="false" forever="false" kind="Observer" width="100">setup</button>
     <input x="260" multiline="false" y="5" height="60" variable="seed" type="number" width="245">100.0</input>
@@ -239,7 +236,7 @@ end]]></code>
       <choice type="string" value="static"></choice>
       <choice type="string" value="adaptive"></choice>
     </chooser>
-    <input x="260" multiline="false" y="70" height="60" variable="requested-informed-proportion" type="number" width="245">0.1</input>
+    <input x="260" multiline="false" y="70" height="60" variable="requested-informed-proportion" type="number" width="245">0.2</input>
     <input x="260" multiline="false" y="135" height="60" variable="base-influence-weight" type="number" width="245">1.0</input>
     <button x="225" y="205" height="40" disableUntilTicks="true" forever="true" kind="Observer" width="150" display="run / stop">go</button>
     <monitor x="5" precision="3" y="255" height="60" fontSize="11" width="245" display="ticks">ticks</monitor>
@@ -254,12 +251,21 @@ end]]></code>
       <choice type="string" value="E2"></choice>
       <choice type="string" value="E3"></choice>
     </chooser>
+    <switch x="510" y="205" height="40" on="true" variable="show-directions?" width="245" display="show-directions?"></switch>
+    <monitor x="510" precision="0" y="255" height="60" fontSize="11" width="245" display="Number of flocks">number-of-flocks</monitor>
+    <monitor x="510" precision="0" y="320" height="60" fontSize="11" width="245" display="Number of isolated boids">number-of-isolated-boids</monitor>
   </widgets>
   <info><![CDATA[Stage 6: adaptive directional influence
 
 Choose baseline/static/adaptive and E0-E3, then setup. step/run advances synchronous ticks.
 Orange boids are informed; blue are uninformed; gray spheres are physical obstacles.
-The interface exposes the six research controls and six essential monitors.
+Show directions draws a small line gizmo at the periodic centre of the largest
+flock: white I = initial reference, green T = target, magenta H = current mean.
+All lines use direction-indicator-length in visualization.nls (world units).
+A flock has at least two boids; singletons count as isolated boids. Directions
+refresh at setup/step, and are off in BehaviorSpace. No flock means no gizmo;
+a cancelled mean hides only H. Camera and world-wireframe settings are untouched.
+The interface also reports the number of flocks and isolated boids.
 configuration.nls holds controlled settings and unchanged defaults. Interactive
 open initializes defaults; repeated setup preserves selected settings. Use
 restore-default-configuration explicitly to reset all settings, then setup.
@@ -1199,7 +1205,7 @@ These checks do not establish predictive validity or calibrated parameters.]]></
       </metrics>
       <constants>
         <enumeratedValueSet variable="adaptive-suppression-angle">
-          <value value="45" />
+          <value value="45"></value>
         </enumeratedValueSet>
         <enumeratedValueSet variable="boid-count">
           <value value="25"></value>

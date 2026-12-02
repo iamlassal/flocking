@@ -1,0 +1,72 @@
+; Success is acquisition held for consecutive completed ticks, not a claim
+; that the flock will maintain control indefinitely after the run ends.
+
+to validate-success-settings
+  if angle-tolerance < 0 or angle-tolerance > 180 [ error "angle-tolerance must be between 0 and 180 degrees." ]
+  if minimum-polarization < 0 or minimum-polarization > 1 [ error "minimum-polarization must be between 0 and 1." ]
+  if minimum-connectivity-required < 0 or minimum-connectivity-required > 1 [
+    error "minimum-connectivity-required must be between 0 and 1."
+  ]
+  if hold-duration < 1 or hold-duration != floor hold-duration [ error "hold-duration must be a positive whole number of ticks." ]
+  if deadline < 1 or deadline != floor deadline [ error "deadline must be a positive whole number of ticks." ]
+end
+
+to initialize-run-status
+  set run-outcome "running"
+  set acquisition-tick false
+  set consecutive-success-ticks 0
+  set last-evaluated-tick 0
+  set instantaneous-success? success-criteria-met?
+  set minimum-connectivity-observed connectivity
+  set fragmentation-events 0
+  set fragmented-ticks 0
+  ; Fragmentation events count entries observed at completed ticks. Setup
+  ; contributes to minimum connectivity, but not duration or event counts.
+  set previously-fragmented? false
+end
+
+to-report success-criteria-met?
+  if not directional-error-defined? [ report false ]
+  report directional-error <= angle-tolerance
+    and polarization >= minimum-polarization
+    and connectivity >= minimum-connectivity-required
+end
+
+to update-run-status
+  if run-outcome != "running" [ stop ]
+  ; Setup is tick zero. Repeated calls on the same snapshot must not extend
+  ; the hold or count the same fragmentation episode twice.
+  if ticks <= last-evaluated-tick [ stop ]
+  set last-evaluated-tick ticks
+  set minimum-connectivity-observed min (list minimum-connectivity-observed connectivity)
+  let fragmented-now? (connectivity < minimum-connectivity-required)
+  if fragmented-now? [
+    set fragmented-ticks fragmented-ticks + 1
+    if not previously-fragmented? [ set fragmentation-events fragmentation-events + 1 ]
+  ]
+  set previously-fragmented? fragmented-now?
+
+  set instantaneous-success? success-criteria-met?
+  ifelse instantaneous-success?
+    [ set consecutive-success-ticks consecutive-success-ticks + 1 ]
+    [ set consecutive-success-ticks 0 ]
+
+  ; Success takes precedence when its hold completes exactly at the deadline.
+  if ticks <= deadline and consecutive-success-ticks >= hold-duration [
+    set run-outcome "success"
+    set acquisition-tick ticks
+  ]
+  if ticks >= deadline and run-outcome != "success" [ set run-outcome "timeout" ]
+end
+
+to-report acquisition-tick-for-export
+  ; Leave timeout acquisition times missing, rather than treating the deadline
+  ; as an observed acquisition or substituting zero.
+  if acquisition-tick = false [ report "" ]
+  report acquisition-tick
+end
+
+to-report mean-applied-directional-weight
+  if observed-agent-ticks = 0 [ report 0 ]
+  report total-applied-directional-weight / observed-agent-ticks
+end

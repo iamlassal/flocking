@@ -1,0 +1,115 @@
+; Observer-only markers. All simulation queries use boids or obstacles.
+breed [direction-markers direction-marker]
+
+; Display-only length, in world units. All three indicators use this value.
+to-report direction-indicator-length
+  report 6.0
+end
+
+to-report largest-visualized-flock
+  let largest []
+  if not is-list? connected-components [ report largest ]
+  ; Components are ordered by lowest boid ID. Strict > breaks ties stably.
+  foreach connected-components [ members ->
+    if length members > length largest [ set largest members ]
+  ]
+  if length largest < 2 [ report [] ]
+  report largest
+end
+
+;to update-direction-visualization
+  ; Touch only our breed, never the observer, patches, camera or view settings.
+  ; Creation/ask use a local RNG; BehaviorSpace never creates visual markers.
+;  with-local-randomness [
+;    ask direction-markers [ die ]
+;    if show-directions? and behaviorspace-run-number = 0 [
+;      let members largest-visualized-flock
+;      if not empty? members [
+;        let origin periodic-component-centre members
+;        draw-direction-marker origin initial-reference-direction white "I"
+;        draw-direction-marker origin target-direction green "T"
+;        let mean-heading mean-vector map [b -> [heading-vector] of b] members
+;        draw-direction-marker origin mean-heading magenta "H"
+;      ]
+;    ]
+;  ]
+;end
+
+to update-direction-visualization
+  with-local-randomness [
+    ask direction-markers [ die ]
+
+    if show-directions? and behaviorspace-run-number = 0 [
+      if is-list? connected-components [
+        foreach connected-components [ members ->
+          if length members >= 2 [
+            let origin periodic-component-centre members
+
+            draw-direction-marker origin initial-reference-direction white "I"
+            draw-direction-marker origin target-direction green "T"
+
+            let mean-heading mean-vector map [b -> [heading-vector] of b] members
+
+            draw-direction-marker origin mean-heading magenta "H"
+          ]
+        ]
+      ]
+    ]
+  ]
+end
+
+to draw-direction-marker [origin direction marker-color endpoint-label]
+  let unit-direction unit-or-zero direction
+  if unit-direction = [0 0 0] [ stop ]
+  ; The native "line half" shape runs from its centre to +y at size / 2.
+  ; NetLogo renders its line element as GL_LINES, without an extruded mesh.
+  create-direction-markers 1 [
+    set shape "line half"
+    set size (2 * direction-indicator-length)
+    set color marker-color
+    setxyz (item 0 origin) (item 1 origin) (item 2 origin)
+    set heading 0
+    __set-line-thickness 0.5
+    orient-to-vector unit-direction
+  ]
+  ; A zero-size turtle supplies only a small endpoint label, not a solid head.
+  let tip wrap-position (vector-add origin (vector-scale unit-direction direction-indicator-length))
+  create-direction-markers 1 [
+    set size 0
+    set label endpoint-label
+    set label-color marker-color
+    set color marker-color
+    setxyz (item 0 tip) (item 1 tip) (item 2 tip)
+  ]
+end
+
+to orient-to-vector [direction]
+  ; Shared by boids and markers; movement still uses only heading-vector.
+  ; NetLogo heading 0 points along +y, and positive pitch is up.
+  let horizontal-length sqrt ((item 0 direction) ^ 2 + (item 1 direction) ^ 2)
+  if horizontal-length > numerical-tolerance [
+    set heading atan (item 0 direction) (item 1 direction)
+  ]
+  set pitch atan (item 2 direction) horizontal-length
+  set roll 0
+end
+
+to-report periodic-component-centre [members]
+  ; Average each coordinate on its periodic circle, avoiding seam artefacts.
+  ; A vanishing circular resultant leaves that centre undefined: use the
+  ; whole position of the lowest-who member, deterministically, instead.
+  let positions map [b -> [boid-position] of b] members
+  let lower-bounds (list (min-pxcor - 0.5) (min-pycor - 0.5) (min-pzcor - 0.5))
+  let axis-lengths (list world-width world-height world-depth)
+  let centre []
+  foreach [0 1 2] [ axis ->
+    let lower-bound item axis lower-bounds
+    let axis-length item axis axis-lengths
+    let angles map [p -> 360 * ((item axis p) - lower-bound) / axis-length] positions
+    let circular-mean mean-vector map [a -> (list (cos a) (sin a) 0)] angles
+    if unit-or-zero circular-mean = [0 0 0] [ report [boid-position] of first sort members ]
+    let angle atan (item 1 circular-mean) (item 0 circular-mean)
+    set centre lput (lower-bound + axis-length * angle / 360) centre
+  ]
+  report wrap-position centre
+end

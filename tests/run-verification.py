@@ -1,4 +1,4 @@
-"""Configuration and Stage 1–6 verification runner; uses only the Python standard library.
+"""Visualization, configuration and Stage 1–6 verification runner; uses only the Python standard library.
 Run from the project root with JAVA_HOME and NETLOGO_DIR set. Never runs pilots.
 Historical XML stays untouched; generated copies pin missing Stage 4/6 settings.
 """
@@ -26,10 +26,24 @@ missing_settings = {
     "safety-margin": "0.5", "angular-ring-spacing": "5",
     "azimuth-arc-spacing": "5", "contact-clearance": "1.0E-8",
 }
-fixtures = ["configuration", "configuration-overrides", "stage-6", "stage-3-regression", "stage-4-regression",
+fixtures = ["visualization", "configuration", "configuration-overrides", "stage-6", "stage-3-regression", "stage-4-regression",
             "behaviorspace-smoke", "behaviorspace-success-smoke",
             "behaviorspace-obstacle-smoke", "behaviorspace-adaptive-smoke"]
 summary = []
+# A direct API fixture runs outside BehaviorSpace to exercise real marker creation.
+java = Path(os.environ["JAVA_HOME"]) / "bin/java"
+jar = Path(os.environ["NETLOGO_DIR"]) / "lib/app/netlogo-7.0.4.jar"
+api_log = out / "visualization-api.txt"
+with api_log.open("w") as stream:
+    result = subprocess.run([str(java), "-Dorg.nlogo.is3d=true", "--class-path", str(jar),
+                             str(root / "tests/VisualizationCheck.java"), str(root / "project.nlogox3d")],
+                            cwd=root, stdout=stream, stderr=subprocess.STDOUT)
+log = api_log.read_text()
+assert result.returncode == 0, log
+assert log.count("PASS visualization replay:") == 12, log
+assert "PASS visualization API:" in log, log
+summary.append("PASS visualization API: analytical arrows and 12 exact paired replays, setup + every tick through 30, including RNG")
+print(summary[-1], flush=True)
 for name in fixtures:
     tree = ET.parse(root / "tests" / (name + ".xml"))
     experiment = tree.getroot().find("experiment")
@@ -73,7 +87,13 @@ for name in fixtures:
                 assert value.strip('"') == row[key], (key, value, row[key])
             else:
                 assert float(value) == float(row[key]), (key, value, row[key])
-    if name == "configuration":
+    if name == "visualization":
+        assert len(rows) == 1 and rows[0]["count direction-markers"] == "0", rows
+        assert "PASS visualization: BehaviorSpace suppresses markers with switch on." in log, log
+        assert "PASS visualization: component membership/counts" in log, log
+        assert rows[0]["count boids"] == "25" and rows[0]["ticks"] == "1", rows
+        detail = "analytical components, periodic centres/fallback and headless marker suppression"
+    elif name == "configuration":
         assert len(rows) == 1 and rows[0]["configuration-checks-completed?"] == "true", rows
         assert rows[0]["count boids"] == "100" and rows[0]["ticks"] == "1", rows
         assert "PASS configuration lifecycle:" in log, log
